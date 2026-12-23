@@ -1,6 +1,7 @@
 package com.typebit.ui.screens.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,10 +13,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +47,8 @@ private fun TrackerImportRow(
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val currentSettings by rememberUpdatedState(s)
+    val currentUpdate by rememberUpdatedState(update)
 
     Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -69,14 +74,14 @@ private fun TrackerImportRow(
                             status = "导入失败：无法解析任何 tracker"
                         } else {
                             val existing =
-                                    s.extraTrackers
+                                    currentSettings.extraTrackers
                                             .lineSequence()
                                             .map { it.trim() }
                                             .filter { it.isNotEmpty() }
                                             .toMutableSet()
                             var added = 0
                             for (t in imported) if (existing.add(t)) added++
-                            update(s.copy(extraTrackers = existing.joinToString("\n")))
+                            currentUpdate(currentSettings.copy(extraTrackers = existing.joinToString("\n")))
                             status = "导入 $added 个 tracker（共 ${existing.size}）"
                         }
                         busy = false
@@ -96,8 +101,7 @@ private fun TrackerImportRow(
     }
 }
 
-@Composable
-fun BitTorrentSection(
+internal fun LazyListScope.bitTorrentGroups(
         settings: AppSettings,
         onChange: (AppSettings) -> Unit,
         state: com.typebit.store.AppState = com.typebit.store.AppState(),
@@ -106,7 +110,7 @@ fun BitTorrentSection(
     val s = settings.bitTorrent
     val update: (BitTorrentSettings) -> Unit = { ns -> onChange(settings.copy(bitTorrent = ns)) }
 
-    SectionCard("对等网络") {
+    settingGroup("peers", "对等网络") {
         SettingSwitch("启用 DHT", "分布式哈希表（重启引擎后生效）", s.enableDht, { update(s.copy(enableDht = it)) })
         Text("Peer 交换 (PEX) 由引擎管理", style = MaterialTheme.typography.bodyMedium)
         SettingSwitch(
@@ -146,7 +150,7 @@ fun BitTorrentSection(
         )
     }
 
-    SectionCard("加密") {
+    settingGroup("encryption", "加密") {
         Text(
                 "Peer 连接使用明文 BitTorrent 协议。当前引擎不支持 MSE/PE 加密。",
                 style = MaterialTheme.typography.bodyMedium,
@@ -154,7 +158,7 @@ fun BitTorrentSection(
         )
     }
 
-    SectionCard("种子") {
+    settingGroup("torrents", "种子") {
         SettingNumberField(
                 "每种子最大 Peers",
                 s.maxPeersPerTorrent.toString(),
@@ -227,12 +231,7 @@ fun BitTorrentSection(
                 { update(s.copy(trackerUpdateHours = (it.toIntOrNull() ?: 12).coerceIn(0, 168))) },
                 suffix = "小时"
         )
-        SettingNumberField(
-                "磁盘缓存 (MiB)",
-                (s.cacheBytes / 1024 / 1024).toString(),
-                { update(s.copy(cacheBytes = (it.toLongOrNull() ?: 256L) * 1024 * 1024)) },
-                suffix = "MiB"
-        )
+        EngineCacheBudget(settings, onChange)
         SettingDropdown(
                 label = "磁盘分配",
                 options = com.typebit.data.PreallocationMode.entries,
@@ -247,7 +246,7 @@ fun BitTorrentSection(
         )
     }
 
-    SectionCard("种子调度器 (typebit)") {
+    settingGroup("scheduler", "种子调度器 (typebit)") {
         SettingNumberField(
                 "做种槽位",
                 s.seedingSlots.toString(),
@@ -297,7 +296,7 @@ fun BitTorrentSection(
         )
     }
 
-    SectionCard("文件布局") {
+    settingGroup("fileLayout", "文件布局") {
         SettingDropdown(
                 label = "内容布局",
                 options = ContentLayout.entries,
@@ -313,8 +312,8 @@ fun BitTorrentSection(
         )
     }
 
-    if (com.typebit.platform.Platform.isDesktop) {
-        WindowsFirewallCard(state, store)
+    if (com.typebit.platform.Platform.name == "Windows") {
+        item("firewall", "settingsGroup") { WindowsFirewallCard(state, store) }
     }
 }
 
@@ -349,16 +348,13 @@ private fun WindowsFirewallCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
+        FlowRow(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(onClick = { store.configureFirewall() }) { Text("自动配置防火墙") }
-            Spacer(Modifier.width(8.dp))
             Button(onClick = { store.configureFirewallElevated() }) { Text("提权重试") }
-            Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { store.refreshFirewallStatus() }) { Text("状态") }
-            Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { store.removeFirewallRules() }) { Text("移除规则") }
         }
         if (state.systemMessage.isNotEmpty()) {
@@ -377,14 +373,12 @@ private fun WindowsFirewallCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
+        FlowRow(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(onClick = { store.configureIcs() }) { Text("启用 ICS") }
-            Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { store.disableIcs() }) { Text("停用 ICS") }
-            Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { store.refreshIcsStatus() }) { Text("状态") }
         }
     }
@@ -398,9 +392,6 @@ fun BackgroundSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     var exempt by remember {
         mutableStateOf(com.typebit.platform.Platform.batteryOptimizationExempt())
     }
-    var serviceUp by remember {
-        mutableStateOf(com.typebit.platform.Platform.backgroundModeEnabled())
-    }
     val scope = rememberCoroutineScope()
 
     if (!com.typebit.platform.Platform.isDesktop) {
@@ -412,10 +403,6 @@ fun BackgroundSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                     { on ->
                         // The master switch gates the foreground service in AppStore.refreshStats.
                         onChange(settings.copy(behavior = settings.behavior.copy(backgroundDownloads = on)))
-                        scope.launch {
-                            kotlinx.coroutines.delay(300)
-                            serviceUp = com.typebit.platform.Platform.backgroundModeEnabled()
-                        }
                     },
             )
             SettingNote(
@@ -448,13 +435,10 @@ fun BackgroundSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     }
 }
 
-@Composable
-fun WebUiSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+internal fun LazyListScope.webUiGroups(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val s = settings.webUi
     val update: (WebUiSettings) -> Unit = { ns -> onChange(settings.copy(webUi = ns)) }
-    var passwordDraft by remember { mutableStateOf("") }
-
-    SectionCard("WebUI") {
+    settingGroup("server", "WebUI") {
         Text(
                 "内置 WebUI 服务已随桌面/服务端一同发布：桌面版勾选“启用 WebUI”后重启即可在浏览器打开 " +
                         "http://<主机>:${s.port}；服务器（NAS）版本使用 --headless 启动，" +
@@ -470,17 +454,19 @@ fun WebUiSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                 { update(s.copy(enabled = it)) }
         )
         SettingNumberField("端口", s.port.toString(), { update(s.copy(port = it.toIntOrNull() ?: s.port)) })
+    }
+    settingGroup("account", "账号与会话") {
+        var passwordDraft by remember { mutableStateOf("") }
         SettingTextField("用户名", s.username, { update(s.copy(username = it)) })
         SettingTextField(
                 "密码",
                 passwordDraft,
                 { passwordDraft = it },
                 placeholder = if (s.passwordHash.isBlank()) "尚未设置密码" else "已设置（留空则保持不变）",
+                secret = true,
         )
-        Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
                     onClick = {
@@ -494,19 +480,9 @@ fun WebUiSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
             if (s.passwordHash.isNotBlank()) {
                 TextButton(onClick = { update(s.copy(passwordHash = "")) }) { Text("清除密码") }
             }
-            Text(
-                    if (s.passwordHash.isBlank()) "当前：未设置密码（仅本机回环可访问）"
-                    else "当前：已设置 PBKDF2 密码（至少 8 位，明文不落盘）",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-        SettingSwitch(
-                "允许局域网访问（桌面版）",
-                "默认只监听 127.0.0.1；开启后同网段设备也能访问本机 WebUI，请务必先设置强密码。",
-                s.remoteAccess,
-                { update(s.copy(remoteAccess = it)) }
-        )
+        SettingNote(if (s.passwordHash.isBlank()) "当前：未设置密码（仅本机回环可访问）"
+            else "当前：已设置 PBKDF2 密码（至少 8 位，明文不落盘）")
         SettingSwitch(
                 "本机免登录",
                 "来自 127.0.0.1 的请求直接放行；关闭后本机也必须登录。",
@@ -528,6 +504,14 @@ fun WebUiSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                 "会话超时 (分钟)",
                 s.sessionTimeoutMinutes.toString(),
                 { update(s.copy(sessionTimeoutMinutes = it.toLongOrNull() ?: s.sessionTimeoutMinutes)) }
+        )
+    }
+    settingGroup("access", "访问控制") {
+        SettingSwitch(
+                "允许局域网访问（桌面版）",
+                "默认只监听 127.0.0.1；开启后同网段设备也能访问本机 WebUI，请务必先设置强密码。",
+                s.remoteAccess,
+                { update(s.copy(remoteAccess = it)) }
         )
         SettingSwitch(
                 "主机头校验",
@@ -553,17 +537,27 @@ fun WebUiSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
 }
 
 @Composable
-fun AdvancedSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+private fun EngineCacheBudget(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+    val mib = 1024L * 1024L
+    SettingNumberField(
+        "引擎缓存预算",
+        (settings.bitTorrent.cacheBytes.coerceAtLeast(mib) / mib).toString(),
+        { input ->
+            input.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / mib }?.let { size ->
+                onChange(settings.copy(bitTorrent = settings.bitTorrent.copy(cacheBytes = size * mib)))
+            }
+        },
+        suffix = "MiB",
+    )
+    SettingNote("重启引擎后生效。磁盘写缓存与正在组装或校验的分块各使用一份预算。")
+}
+
+internal fun LazyListScope.advancedGroups(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val s = settings.advanced
     val update: (AdvancedSettings) -> Unit = { ns -> onChange(settings.copy(advanced = ns)) }
 
-    SectionCard("磁盘与缓存") {
-        SettingNumberField(
-                "磁盘缓存 (MiB)",
-                (s.diskCacheBytes / 1024 / 1024).toString(),
-                { update(s.copy(diskCacheBytes = (it.toLongOrNull() ?: 256L) * 1024 * 1024)) },
-                suffix = "MiB"
-        )
+    settingGroup("cache", "磁盘与缓存") {
+        EngineCacheBudget(settings, onChange)
         SettingNumberField(
                 "保存恢复数据间隔 (秒)",
                 s.saveResumeDataIntervalSec.toString(),
@@ -579,7 +573,7 @@ fun AdvancedSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         SettingSwitch("使用操作系统缓存", "", s.osCache, { update(s.copy(osCache = it)) })
     }
 
-    SectionCard("网络") {
+    settingGroup("network", "网络") {
         SettingNumberField(
                 "网络缓冲区 (KiB)",
                 s.networkBufferSizeKib.toString(),
@@ -655,7 +649,7 @@ fun AdvancedSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         SettingSwitch("Suggestion 模式", "", s.suggestMode, { update(s.copy(suggestMode = it)) })
     }
 
-    SectionCard("Tracker") {
+    settingGroup("tracker", "Tracker") {
         SettingNumberField(
                 "最大并发 HTTP 通告",
                 s.maxConcurrentHttpAnnounces.toString(),
@@ -704,7 +698,7 @@ fun AdvancedSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         )
     }
 
-    SectionCard("解析安全") {
+    settingGroup("resolver", "解析安全") {
         SettingNumberField(
                 "Bencode 深度限制",
                 s.bdecodeDepthLimit.toString(),
@@ -718,12 +712,11 @@ fun AdvancedSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     }
 }
 
-@Composable
-fun RssSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+internal fun LazyListScope.rssGroups(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val s = settings.rss
     val update: (RssSettings) -> Unit = { ns -> onChange(settings.copy(rss = ns)) }
 
-    SectionCard("RSS 阅读器") {
+    settingGroup("reader", "RSS 阅读器") {
         SettingNumberField(
                 "刷新间隔 (分钟)",
                 s.refreshIntervalMin.toString(),

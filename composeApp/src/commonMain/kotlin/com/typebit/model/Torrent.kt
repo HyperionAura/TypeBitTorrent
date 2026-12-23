@@ -106,9 +106,11 @@ data class Torrent(
     val selectedBytes: Long
         get() {
             if (files.isEmpty() || filePriorities.isEmpty()) return sizeBytes
-            return files.mapIndexed { i, f ->
-                if ((filePriorities.getOrNull(i) ?: 1) != 0) f.length else 0L
-            }.sum()
+            var bytes = 0L
+            for (i in files.indices) {
+                if ((filePriorities.getOrNull(i) ?: 1) != 0) bytes += files[i].length
+            }
+            return bytes
         }
 
     val isComplete: Boolean get() = progress >= 1.0 || status == TorrentStatus.SEEDING

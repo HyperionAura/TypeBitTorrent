@@ -54,7 +54,7 @@ fun TorrentGrid(
             GridTorrentCard(
                 torrent = t,
                 onClick = { onSelect(t.hash) },
-                modifier = Modifier.animateItem(TypeBitMotion.emphasized, null, TypeBitMotion.emphasized),
+                modifier = Modifier.animateItem(TypeBitMotion.emphasized, TypeBitMotion.listPlacement, TypeBitMotion.emphasized),
                 isSelected = selectedHash?.let { it == t.hash },
                 onLongPress = onActions?.let { { it(t) } },
             )

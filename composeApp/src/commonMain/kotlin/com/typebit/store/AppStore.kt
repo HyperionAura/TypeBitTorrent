@@ -136,12 +136,16 @@ class AppStore(
     private val receiptRepo = ReceiptRepository()
 
     /** Metainfo mirror cache; refetched only when metadata arrives. */
-    private val infoCache = HashMap<String, TorrentInfoDto>()
+    private class CachedTorrentInfo(val info: TorrentInfoDto) {
+        val files = info.files.map { com.typebit.model.FileEntry(it.path, it.length, it.renamed) }
+    }
 
-    // Speed bookkeeping: (poll time, downloaded/uploaded bytes) per hash.
-    private val lastSeen = HashMap<String, Pair<Long, Long>>()
-    private val lastUpSeen = HashMap<String, Pair<Long, Long>>()
-    private var lastTotals: Pair<Long, Long>? = null
+    private val infoCache = HashMap<String, CachedTorrentInfo>()
+
+    private class TransferSample(var time: Long, var downloaded: Long, var uploaded: Long)
+
+    private val transferSamples = HashMap<String, TransferSample>()
+    private var lastTotals: com.typebit.engine.SnapshotTotalsDto? = null
     private var lastGlobalPoll = 0L
 
     private var pollJob: Job? = null
@@ -207,8 +211,8 @@ class AppStore(
             return
         }
         lastTotals = null
-        lastSeen.clear()
-        lastUpSeen.clear()
+        transferSamples.clear()
+        infoCache.clear()
         var effectiveSettings = settings
         try {
             records = torrentRepo.loadRecords()
@@ -227,9 +231,6 @@ class AppStore(
             retargetedRecords = retargeted
             for (rec in records) {
                 reAddRecord(rec)
-            }
-            for (rec in records) {
-                engine.torrentInfo(rec.hash)?.let { infoCache[rec.hash] = it }
             }
             torrentRepo.loadResumeState()?.let { engine.loadState(it) }
 
@@ -521,7 +522,7 @@ class AppStore(
                             return@onEngine
                         }
         val info = engine.torrentInfo(hash)
-        if (info != null) infoCache[hash] = info
+        if (info != null) infoCache[hash] = CachedTorrentInfo(info)
         val record =
                 TorrentRecord(
                         hash = hash,
@@ -570,7 +571,7 @@ class AppStore(
                             return@onEngine
                         }
         val info = engine.torrentInfo(hash)
-        if (info != null) infoCache[hash] = info
+        if (info != null) infoCache[hash] = CachedTorrentInfo(info)
         val record =
                 TorrentRecord(
                         hash = hash,
@@ -639,8 +640,7 @@ class AppStore(
             return@onEngine
         }
         infoCache.remove(hash)
-        lastSeen.remove(hash)
-        lastUpSeen.remove(hash)
+        transferSamples.remove(hash)
         records = records.filterNot { it.hash == hash }
         persistRecords()
         _state.update {
@@ -661,7 +661,7 @@ class AppStore(
         if (trimmed.isEmpty()) return
         onEngine {
             if (engine.renameTorrent(hash, trimmed)) {
-                engine.torrentInfo(hash)?.let { infoCache[hash] = it }
+                cacheTorrentInfo(hash)
                 records = records.map { if (it.hash == hash) it.copy(name = trimmed) else it }
                 persistRecords()
                 refreshStats()
@@ -952,7 +952,7 @@ class AppStore(
                     for (url in added) engine.addTracker(rec.hash, url)
                 }
                 for (rec in records) {
-                    engine.torrentInfo(rec.hash)?.let { infoCache[rec.hash] = it }
+                    cacheTorrentInfo(rec.hash)
                 }
                 refreshStats()
             }
@@ -1138,7 +1138,7 @@ class AppStore(
                     }
                     12 -> {
                         if (ev.phase != null) pmPhase = ev.phase
-                        if (ev.port != null && ev.port!! > 0) pmPort = ev.port!!
+                        if (ev.port != null && ev.port > 0) pmPort = ev.port
                     }
                 }
             }
@@ -1199,22 +1199,21 @@ class AppStore(
         val snap = engine.snapshot() ?: return
         val now = System.nanoTime() / 1_000_000L
         val byHash = snap.torrents.associateBy { it.h }
-        val totals = snap.totalsPair
+        val totals = snap.totals
+        val previousTotals = lastTotals
         val dt = (now - lastGlobalPoll).coerceAtLeast(1L)
         val downRate =
-                if (lastTotals == null) 0L else (totals.first - lastTotals!!.first) * 1000 / dt
+                if (previousTotals == null) 0L else (totals.d - previousTotals.d) * 1000 / dt
         val upRate =
-                if (lastTotals == null) 0L else (totals.second - lastTotals!!.second) * 1000 / dt
+                if (previousTotals == null) 0L else (totals.u - previousTotals.u) * 1000 / dt
         lastTotals = totals
         lastGlobalPoll = now
         for (row in snap.torrents) {
-            if (row.meta && infoCache[row.h]?.metadata_ready != true) {
-                engine.torrentInfo(row.h)?.let { infoCache[row.h] = it }
+            if (row.meta && infoCache[row.h]?.info?.metadata_ready != true) {
                 val rec = records.firstOrNull { it.hash == row.h }
                 if (rec != null && rec.kind == "MAGNET") {
                     if (rec.filePriorities.isNotEmpty()) applyPriorities(row.h, rec.filePriorities)
                     if (rec.renames.isNotEmpty()) applyRenames(row.h, rec.renames)
-                    engine.torrentInfo(row.h)?.let { infoCache[row.h] = it }
                     val raw = engine.torrentInfoRaw(row.h)
                     if (raw != null && raw != rec.infoBase64) {
                         records =
@@ -1224,22 +1223,36 @@ class AppStore(
                         persistRecords()
                     }
                 }
+                cacheTorrentInfo(row.h)
             }
         }
 
-        val previous = _state.value.torrents.associateBy { it.hash }
-        val updated = records.map { rec -> buildTorrent(rec, previous[rec.hash], byHash[rec.hash], now) }
+        val previous = _state.value.torrents
+        val sameOrder = records.size == previous.size && records.indices.all { records[it].hash == previous[it].hash }
+        val previousByHash = if (sameOrder) null else previous.associateBy { it.hash }
+        var updated: MutableList<Torrent>? = if (sameOrder) null else ArrayList(records.size)
+        records.forEachIndexed { index, rec ->
+            val base = if (sameOrder) previous[index] else previousByHash?.get(rec.hash)
+            val candidate = buildTorrent(rec, base, byHash[rec.hash], now)
+            val next = if (base != null && base == candidate) base else candidate
+            if (updated == null && next !== base) {
+                updated = ArrayList<Torrent>(records.size).apply {
+                    for (position in 0 until index) add(previous[position])
+                }
+            }
+            updated?.add(next)
+        }
         val recheck = if (recheckJob?.isActive == true) engine.recheckProgress() else null
         val newLogs = engine.takeLogs()
         _state.update { s ->
             s.copy(
-                    torrents = updated,
+                    torrents = updated ?: previous,
                     logs = if (newLogs.isEmpty()) s.logs else (s.logs + newLogs).takeLast(500),
                     logCount = s.logCount + newLogs.size,
                     globalDownRate = downRate.coerceAtLeast(0),
                     globalUpRate = upRate.coerceAtLeast(0),
-                    totalDownloaded = totals.first,
-                    totalUploaded = totals.second,
+                    totalDownloaded = totals.d,
+                    totalUploaded = totals.u,
                     recheckDone = recheck?.doneBytes ?: s.recheckDone,
                     recheckTotal = recheck?.totalBytes ?: s.recheckTotal,
                     dhtNodes = snap.dht,
@@ -1264,6 +1277,10 @@ class AppStore(
         com.typebit.platform.Platform.ensureBackgroundMode(anyActive && backgroundAllowed)
     }
 
+    private fun cacheTorrentInfo(hash: String) {
+        engine.torrentInfo(hash)?.let { infoCache[hash] = CachedTorrentInfo(it) }
+    }
+
     /** Status is deterministic — paused wins, then complete, then metadata availability. */
     private fun buildTorrent(
             rec: TorrentRecord,
@@ -1271,7 +1288,8 @@ class AppStore(
             row: TorrentSnapshotDto?,
             now: Long
     ): Torrent {
-        val info = infoCache[rec.hash]
+        val cached = infoCache[rec.hash]
+        val info = cached?.info
         val paused = (row?.paused ?: false) || rec.paused
         val complete = row?.c ?: (base?.isComplete == true)
         val progress = row?.p ?: base?.progress ?: 0.0
@@ -1288,16 +1306,13 @@ class AppStore(
                 }
 
         val uploaded = row?.u ?: base?.uploadedBytes ?: 0L
-        val prev = lastSeen[rec.hash]
-        val dt = (now - (prev?.first ?: now)).coerceAtLeast(1L)
-        val downRate =
-                if (prev == null) 0L else (downloaded - prev.second).coerceAtLeast(0) * 1000 / dt
-        lastSeen[rec.hash] = now to downloaded
-        val prevUp = lastUpSeen[rec.hash]
-        val upRate =
-                if (prevUp == null) 0L
-                else (uploaded - prevUp.second).coerceAtLeast(0) * 1000 / dt
-        lastUpSeen[rec.hash] = now to uploaded
+        val sample = transferSamples.getOrPut(rec.hash) { TransferSample(now, downloaded, uploaded) }
+        val dt = (now - sample.time).coerceAtLeast(1L)
+        val downRate = (downloaded - sample.downloaded).coerceAtLeast(0) * 1000 / dt
+        val upRate = (uploaded - sample.uploaded).coerceAtLeast(0) * 1000 / dt
+        sample.time = now
+        sample.downloaded = downloaded
+        sample.uploaded = uploaded
 
         val snapName = row?.name?.takeIf { it.isNotBlank() }
         return Torrent(
@@ -1324,9 +1339,7 @@ class AppStore(
                 trackers = buildTrackers(row?.trackers, info, rec, base),
                 // Prefer the fresh metainfo mirror: an earlier frame's list can be empty when that
                 // frame was built before the mirror existed (magnet resolved in the add dialog).
-                files = info?.files.orEmpty()
-                                .map { com.typebit.model.FileEntry(it.path, it.length, it.renamed) }
-                                .ifEmpty { base?.files.orEmpty() },
+                files = cached?.files.orEmpty().ifEmpty { base?.files.orEmpty() },
                 seeds = row?.seeds ?: base?.seeds ?: 0,
                 peers = row?.peers ?: base?.peers ?: 0,
                 downSpeed = downRate,
@@ -1349,13 +1362,15 @@ class AppStore(
             rec: TorrentRecord,
             base: Torrent?
     ): List<TrackerInfo> {
-        val known = base?.trackers.orEmpty().associateBy { it.url }
+        val previous = base?.trackers.orEmpty()
         val urls =
                 live
                         ?: (info?.announce_list.orEmpty().flatten().filterNot {
                             it in rec.removedTrackers
                         } + rec.trackers)
                                 .distinct()
+        if (urls.size == previous.size && urls.indices.all { urls[it] == previous[it].url }) return previous
+        val known = previous.associateBy { it.url }
         return urls.map { url -> known[url] ?: TrackerInfo(url = url) }
     }
 
@@ -1388,7 +1403,7 @@ class AppStore(
         if (rec.renames.isNotEmpty()) {
             applyRenames(hash, rec.renames)
         }
-        engine.torrentInfo(hash)?.let { infoCache[hash] = it }
+        cacheTorrentInfo(hash)
     }
 
     private fun applyRenames(hash: String, renames: Map<Int, String>) {
@@ -1430,7 +1445,7 @@ class AppStore(
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return@onEngine
         if (engine.renameFile(hash, file, trimmed)) {
-            engine.torrentInfo(hash)?.let { infoCache[hash] = it }
+            cacheTorrentInfo(hash)
             records =
                     records.map { r ->
                         if (r.hash == hash) r.copy(renames = r.renames + (file to trimmed)) else r

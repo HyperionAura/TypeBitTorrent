@@ -212,7 +212,7 @@ interface TorrentEngine {
  */
 class NativeTorrentEngine : TorrentEngine {
 
-    /** Opaque engine pointer; 0 = no engine. Volatile: `stop()` zeroes it while others read. */
+    /** Opaque engine generation. `stop()` clears it before detaching the native worker. */
     @Volatile
     private var handle: Long = 0L
 
@@ -229,19 +229,6 @@ class NativeTorrentEngine : TorrentEngine {
         // store boots this from a background job: both failures must return false, never throw.
         val created = try {
             ensureNativeLoaded()
-            // Check before the first real call: a drifted JNI surface is a native crash (wrong
-            // register/slot layout), not a catchable error.
-            val abi = runCatching { nativeBridgeAbi() }.getOrDefault(-1)
-            if (abi != EXPECTED_BRIDGE_ABI) {
-                fail(
-                    "start",
-                    IllegalStateException(
-                        "原生库 ABI 不匹配（库=$abi，程序需要=$EXPECTED_BRIDGE_ABI）；" +
-                            "请重新安装完整包或运行 scripts/build-android.ps1 / build-desktop.ps1 重新构建原生库"
-                    ),
-                )
-                return false
-            }
             nativeCreateEngine(configJson, saveDir)
         } catch (t: Throwable) {
             fail("start", t)
@@ -266,6 +253,7 @@ class NativeTorrentEngine : TorrentEngine {
 
     override fun parseTorrent(data: ByteArray): TorrentInfoDto? {
         val json = try {
+            ensureNativeLoaded()
             nativeParseTorrent(data)
         } catch (t: Throwable) {
             fail("parseTorrent", t)

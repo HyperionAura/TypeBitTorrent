@@ -1,7 +1,7 @@
 package com.typebit.ui.screens.settings
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.Modifier
 import com.typebit.data.AppSettings
 import com.typebit.data.BehaviorSettings
@@ -15,16 +15,14 @@ import com.typebit.ui.i18n.ENGLISH
 import com.typebit.ui.i18n.SIMPLIFIED_CHINESE
 import com.typebit.ui.i18n.SYSTEM_LANGUAGE
 import com.typebit.ui.i18n.TRADITIONAL_CHINESE
-import com.typebit.ui.i18n.LocalStrings
+import com.typebit.ui.i18n.Strings
 import com.typebit.ui.i18n.TextKey
 
-@Composable
-fun BehaviorSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+internal fun LazyListScope.behaviorGroups(settings: AppSettings, strings: Strings, onChange: (AppSettings) -> Unit) {
     val s = settings.behavior
     val update: (BehaviorSettings) -> Unit = { ns -> onChange(settings.copy(behavior = ns)) }
-    val strings = LocalStrings.current
 
-    SectionCard(strings[TextKey.BEHAVIOR_INTERFACE]) {
+    settingGroup("interface", strings[TextKey.BEHAVIOR_INTERFACE]) {
         SettingDropdown(
             label = strings[TextKey.LANGUAGE],
             options = listOf(SYSTEM_LANGUAGE, SIMPLIFIED_CHINESE, ENGLISH, TRADITIONAL_CHINESE),
@@ -59,7 +57,7 @@ fun BehaviorSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         )
     }
 
-    SectionCard(strings[TextKey.BEHAVIOR_CONFIRMATION]) {
+    settingGroup("confirmation", strings[TextKey.BEHAVIOR_CONFIRMATION]) {
         SettingSwitch(
             strings[TextKey.CONFIRM_ON_EXIT],
             strings[TextKey.CONFIRM_ON_EXIT_DESCRIPTION],
@@ -80,7 +78,7 @@ fun BehaviorSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         )
     }
 
-    SectionCard(strings[TextKey.BEHAVIOR_NOTIFICATIONS]) {
+    settingGroup("notifications", strings[TextKey.BEHAVIOR_NOTIFICATIONS]) {
         SettingSwitch(
             strings[TextKey.ENABLE_NOTIFICATIONS],
             strings[TextKey.ENABLE_NOTIFICATIONS_DESCRIPTION],
@@ -102,12 +100,11 @@ fun BehaviorSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     }
 }
 
-@Composable
-fun DownloadsSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+internal fun LazyListScope.downloadGroups(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val s = settings.downloads
     val update: (DownloadSettings) -> Unit = { ns -> onChange(settings.copy(downloads = ns)) }
 
-    SectionCard("保存") {
+    settingGroup("storage", "保存") {
         SettingTextField(
             "默认保存目录", s.defaultSavePath, { update(s.copy(defaultSavePath = it)) },
             placeholder = "留空则使用系统下载目录",
@@ -123,13 +120,13 @@ fun DownloadsSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         SettingSwitch("以暂停状态添加种子", "", s.addTorrentsInPause, { update(s.copy(addTorrentsInPause = it)) })
     }
 
-    SectionCard("活动限制") {
+    settingGroup("activity", "活动限制") {
         SettingNumberField("最大活动下载数", s.maxActiveDownloads.toString(), { update(s.copy(maxActiveDownloads = it.toIntOrNull() ?: s.maxActiveDownloads)) })
         SettingNumberField("最大活动上传数", s.maxActiveUploads.toString(), { update(s.copy(maxActiveUploads = it.toIntOrNull() ?: s.maxActiveUploads)) })
         SettingNumberField("最大活动种子数", s.maxActiveTorrents.toString(), { update(s.copy(maxActiveTorrents = it.toIntOrNull() ?: s.maxActiveTorrents)) })
     }
 
-    SectionCard("自动管理") {
+    settingGroup("management", "自动管理") {
         SettingSwitch(
             "自动种子管理 (TMM)",
             "按分类的保存路径自动整理下载",
@@ -137,7 +134,7 @@ fun DownloadsSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         )
     }
 
-    SectionCard("做种限制") {
+    settingGroup("seeding", "做种限制") {
         SettingSwitch("启用分享率限制", "达到分享率后自动停止做种", s.ratioLimitEnabled, { update(s.copy(ratioLimitEnabled = it)) })
         if (s.ratioLimitEnabled) {
             SettingNumberField("全局分享率", s.globalRatioLimit.toString(), { update(s.copy(globalRatioLimit = it.toDoubleOrNull() ?: s.globalRatioLimit)) })
@@ -162,17 +159,16 @@ fun DownloadsSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     }
 }
 
-@Composable
-fun ConnectionSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+internal fun LazyListScope.connectionGroups(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val s = settings.connection
     val update: (ConnectionSettings) -> Unit = { ns -> onChange(settings.copy(connection = ns)) }
 
-    SectionCard("监听端口") {
+    settingGroup("port", "监听端口") {
         SettingNumberField("监听端口", s.listenPort.toString(), { update(s.copy(listenPort = it.toIntOrNull() ?: s.listenPort)) })
         SettingSwitch("使用随机端口", "启动时随机选择空闲端口", s.useRandomPort, { update(s.copy(useRandomPort = it)) })
     }
 
-    SectionCard("连接限制") {
+    settingGroup("limits", "连接限制") {
         SettingNumberField("全局最大连接数", s.maxConnections.toString(), { update(s.copy(maxConnections = it.toIntOrNull() ?: s.maxConnections)) })
         SettingNumberField("每种子最大连接数", s.maxConnectionsPerTorrent.toString(), { update(s.copy(maxConnectionsPerTorrent = it.toIntOrNull() ?: s.maxConnectionsPerTorrent)) })
         SettingNumberField("全局上传槽位", s.maxUploads.toString(), { update(s.copy(maxUploads = it.toIntOrNull() ?: s.maxUploads)) })
@@ -191,7 +187,7 @@ fun ConnectionSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         SettingTextField("网络接口", s.networkInterface, { update(s.copy(networkInterface = it)) }, placeholder = "留空 = 自动")
     }
 
-    SectionCard("域名解析") {
+    settingGroup("dns", "域名解析") {
         SettingSwitch(
             "使用内置解析器",
             "用自带的递归解析器取代系统 DNS：从根服务器迭代解析，逐级 QNAME 最小化、0x20 大小写随机化，" +
@@ -232,7 +228,7 @@ fun ConnectionSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         )
     }
 
-    SectionCard("代理") {
+    settingGroup("proxy", "代理") {
         SettingDropdown(
             label = "代理类型",
             // The engine implements SOCKS5 only. Clash / v2rayN / sing-box
@@ -252,7 +248,7 @@ fun ConnectionSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
             SettingSwitch("代理需要认证", "", s.proxyAuthEnabled, { update(s.copy(proxyAuthEnabled = it)) })
             if (s.proxyAuthEnabled) {
                 SettingTextField("用户名", s.proxyUsername, { update(s.copy(proxyUsername = it)) })
-                SettingTextField("密码", s.proxyPassword, { update(s.copy(proxyPassword = it)) })
+                SettingTextField("密码", s.proxyPassword, { update(s.copy(proxyPassword = it)) }, secret = true)
             }
             SettingNote(
                 "代理模式下引擎为纯出站模式：Tracker、Peer 连接与 Web 种经 SOCKS5 隧道转发，DNS 交由代理解析；" +
@@ -261,7 +257,7 @@ fun ConnectionSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         }
     }
 
-    SectionCard("高级") {
+    settingGroup("advanced", "高级") {
         SettingSwitch("启用 IP 过滤器", "", s.ipFilterEnabled, { update(s.copy(ipFilterEnabled = it)) })
         if (s.ipFilterEnabled) {
             SettingTextField("过滤器文件路径", s.ipFilterPath, { update(s.copy(ipFilterPath = it)) })
@@ -273,17 +269,16 @@ fun ConnectionSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     }
 }
 
-@Composable
-fun SpeedSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
+internal fun LazyListScope.speedGroups(settings: AppSettings, onChange: (AppSettings) -> Unit) {
     val s = settings.speed
     val update: (SpeedSettings) -> Unit = { ns -> onChange(settings.copy(speed = ns)) }
 
-    SectionCard("全局速度限制") {
+    settingGroup("global", "全局速度限制") {
         SettingNumberField("全局下载限制 (KiB/s)", s.globalDownloadLimitKib.toString(), { update(s.copy(globalDownloadLimitKib = it.toLongOrNull() ?: s.globalDownloadLimitKib)) }, suffix = "KiB/s")
         SettingNumberField("全局上传限制 (KiB/s)", s.globalUploadLimitKib.toString(), { update(s.copy(globalUploadLimitKib = it.toLongOrNull() ?: s.globalUploadLimitKib)) }, suffix = "KiB/s")
     }
 
-    SectionCard("备用速度限制") {
+    settingGroup("alternative", "备用速度限制") {
         SettingNumberField("备用下载限制 (KiB/s)", s.altDownloadLimitKib.toString(), { update(s.copy(altDownloadLimitKib = it.toLongOrNull() ?: s.altDownloadLimitKib)) }, suffix = "KiB/s")
         SettingNumberField("备用上传限制 (KiB/s)", s.altUploadLimitKib.toString(), { update(s.copy(altUploadLimitKib = it.toLongOrNull() ?: s.altUploadLimitKib)) }, suffix = "KiB/s")
         SettingSwitch(
@@ -310,7 +305,7 @@ fun SpeedSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
         }
     }
 
-    SectionCard("慢速种子检测") {
+    settingGroup("slow", "慢速种子检测") {
         SettingNumberField("慢速阈值 (KiB/s)", s.slowTorrentRateKib.toString(), { update(s.copy(slowTorrentRateKib = it.toIntOrNull() ?: s.slowTorrentRateKib)) })
         SettingNumberField("判定时间 (秒)", s.slowTorrentInactiveSec.toString(), { update(s.copy(slowTorrentInactiveSec = it.toIntOrNull() ?: s.slowTorrentInactiveSec)) })
     }

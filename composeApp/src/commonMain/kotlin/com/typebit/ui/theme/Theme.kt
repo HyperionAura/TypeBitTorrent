@@ -18,6 +18,8 @@ import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.typebit.ui.wallpaper.WallpaperLayer
+import com.typebit.ui.wallpaper.LocalWallpaperPresentation
+import com.typebit.ui.wallpaper.WallpaperPresentation
 
 /** Semantic status colors: deliberately independent of the dynamic palette so they
  * stay recognizable in both light and dark, on any wallpaper. */
@@ -68,6 +70,7 @@ fun TypeBitTheme(
     wallpaperOffsetY: Float = 0f,
     /** Average wallpaper luminance 0..1 (drives the auto-contrast scrim). */
     wallpaperBrightness: Float = 0.5f,
+    wallpaperLoading: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     ApplySystemBarAppearance(darkTheme)
@@ -116,23 +119,23 @@ fun TypeBitTheme(
         StatusColorSet(error = colorScheme.error)
     }
 
-    CompositionLocalProvider(LocalStatusColors provides status) {
+    val wallpaperPresentation = WallpaperPresentation(
+        bitmap = if (wallpaperEnabled) wallpaper else null,
+        dimAmount = effectiveDim,
+        scrimColor = if (darkTheme) Color.Black else Color.White,
+        backgroundColor = colorScheme.background,
+        contentScale = if (wallpaperFit) ContentScale.Fit else ContentScale.Crop,
+        verticalOffsetRatio = wallpaperOffsetY,
+        loading = wallpaperLoading,
+    )
+    CompositionLocalProvider(LocalStatusColors provides status, LocalWallpaperPresentation provides wallpaperPresentation) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = TypeBitMotion.scheme,
             shapes = ExpressiveShapes,
             typography = typebitTypography(fontChoice),
         ) {
-            WallpaperLayer(
-                bitmap = if (wallpaperEnabled) wallpaper else null,
-                dimAmount = effectiveDim,
-                scrimColor = if (darkTheme) Color.Black else Color.White,
-                backgroundColor = colorScheme.background,
-                contentScale = if (wallpaperFit) ContentScale.Fit else ContentScale.Crop,
-                verticalOffsetRatio = wallpaperOffsetY,
-            ) {
-                content()
-            }
+            WallpaperLayer(wallpaperPresentation) { content() }
         }
     }
 }

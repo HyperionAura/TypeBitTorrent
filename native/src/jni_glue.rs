@@ -12,7 +12,7 @@
 //! JNI error or Rust panic — panics never unwind across the FFI boundary.
 
 use std::sync::mpsc::channel;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jni::objects::{JByteArray, JClass, JString};
@@ -26,15 +26,16 @@ use crate::engine::{parse_session_config, Cmd, EngineHandle};
 /// still creating it can never race the two.
 static ENGINE_MTX: Mutex<()> = Mutex::new(());
 
-/// The live engine handle's raw pointer (`Box::into_raw`), or `None` when no
-/// engine is running. Makes create/destroy idempotent at the process level:
-/// a second `nativeCreateEngine` reuses the live handle instead of throwing
-/// (the old behaviour crashed the app with "an engine is already running in
-/// this process" whenever an Activity recreate raced a slow teardown). The
-/// Box behind the pointer is intentionally LEAKED on shutdown (see
-/// `nativeDestroyEngine`) so a concurrent in-flight JNI call on the stale
-/// pointer can never hit freed memory.
-static ENGINE_PTR: Mutex<Option<usize>> = Mutex::new(None);
+/// Only the current generation can be acquired by a new JNI call.
+struct EngineRegistry {
+    next_id: jlong,
+    active: Option<(jlong, Arc<EngineHandle>)>,
+}
+
+static ENGINES: Mutex<EngineRegistry> = Mutex::new(EngineRegistry {
+    next_id: 1,
+    active: None,
+});
 
 /// Upper bound for one blocking engine call (add/start/progress/…).
 const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -50,20 +51,11 @@ fn with_env<T: Default>(
         .resolve_with::<jni::errors::LogErrorAndDefault, _>(|| ())
 }
 
-/// Interpret the opaque handle. `0` is always invalid.
-///
-/// The handle is produced only by `nativeCreateEngine` via `Box::into_raw`
-/// and destroyed exactly once by `nativeDestroyEngine`, so the returned
-/// SHARED reference is valid for the duration of the call. A shared (not
-/// exclusive) reference is required: multiple JVM threads (the serialized
-/// engine executor and the dedicated Peers polling thread) call JNI
-/// functions concurrently, and `EngineHandle` is `Send + Sync` (mpsc
-/// sender + mutex-guarded queues), so concurrent `&self` use is sound.
-fn handle_from(h: jlong) -> Option<&'static EngineHandle> {
-    if h == 0 {
-        return None;
-    }
-    Some(unsafe { &*(h as *const EngineHandle) })
+/// A pending JNI call owns a reference while destroy detaches and stops the worker.
+fn handle_from(id: jlong) -> Option<Arc<EngineHandle>> {
+    let registry = ENGINES.lock().unwrap_or_else(|error| error.into_inner());
+    let (current, handle) = registry.active.as_ref()?;
+    (*current == id).then(|| Arc::clone(handle))
 }
 
 fn jstr(env: &mut Env, s: &JString) -> String {
@@ -132,6 +124,16 @@ fn base64_encode(data: &[u8]) -> String {
 // ---------------------------------------------------------------------------
 
 #[no_mangle]
+pub extern "system" fn Java_com_typebit_engine_NativeBridgeKt_nativeEngineVersion(
+    unowned: EnvUnowned,
+    _class: JClass,
+) -> jstring {
+    with_env(unowned, |env| {
+        Ok(new_jstring(env, env!("TYPEBIT_ENGINE_VERSION")))
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_typebit_engine_NativeBridgeKt_nativeCreateEngine(
     unowned: EnvUnowned,
     _class: JClass,
@@ -144,19 +146,25 @@ pub extern "system" fn Java_com_typebit_engine_NativeBridgeKt_nativeCreateEngine
     let _mtx = ENGINE_MTX.lock().unwrap_or_else(|e| e.into_inner());
     // Idempotent: reuse a live engine instead of spawning a second one — the
     // process-wide singleton guard would refuse it and crash the app.
-    if let Some(p) = *ENGINE_PTR.lock().unwrap_or_else(|e| e.into_inner()) {
+    let mut registry = ENGINES.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((id, _)) = registry.active.as_ref() {
         crate::android_log::log("nativeCreateEngine: reusing live engine handle");
-        return p as jlong;
+        return *id;
     }
     with_env(unowned, |env| {
+        let id = registry.next_id;
+        let Some(next_id) = id.checked_add(1) else {
+            throw(env, "nativeCreateEngine: engine handle space exhausted");
+            return Ok(0);
+        };
         let cfg = jstr(env, &config_json);
         let dir = jstr(env, &save_dir);
         let logs = crate::host::LogBuffer::default();
         match crate::engine::spawn_engine(&cfg, &dir, logs) {
             Ok(handle) => {
-                let ptr = Box::into_raw(Box::new(handle)) as usize;
-                *ENGINE_PTR.lock().unwrap_or_else(|e| e.into_inner()) = Some(ptr);
-                Ok(ptr as jlong)
+                registry.next_id = next_id;
+                registry.active = Some((id, Arc::new(handle)));
+                Ok(id)
             }
             Err(e) => {
                 throw(env, &format!("nativeCreateEngine: {e}"));
@@ -177,25 +185,21 @@ pub extern "system" fn Java_com_typebit_engine_NativeBridgeKt_nativeDestroyEngin
         return;
     }
     let _mtx = ENGINE_MTX.lock().unwrap_or_else(|e| e.into_inner());
-    let mut ptr = ENGINE_PTR.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(p) = *ptr {
-        if p == handle as usize {
-            // Safety: `p` is the live handle produced by nativeCreateEngine's
-            // `Box::into_raw` and is still current (guarded by ENGINE_MTX).
-            // `shutdown` joins the worker thread (releasing the ENGINE_LIVE
-            // guard) so a later create can spawn afresh. The Box is
-            // intentionally LEAKED: a concurrent in-flight JNI call on this
-            // pointer (e.g. a cancelled boot still finishing a blocking
-            // request) can never hit freed memory — one tiny allocation per
-            // process, never reclaimed, is the price of eliminating the
-            // use-after-free class entirely.
-            let h = unsafe { &*(p as *const EngineHandle) };
-            h.shutdown();
-            *ptr = None;
-            crate::android_log::log("nativeDestroyEngine: engine shut down");
+    let detached = {
+        let mut registry = ENGINES.lock().unwrap_or_else(|error| error.into_inner());
+        if registry
+            .active
+            .as_ref()
+            .is_some_and(|(id, _)| *id == handle)
+        {
+            registry.active.take()
         } else {
-            crate::android_log::log("nativeDestroyEngine: stale handle ignored (idempotent)");
+            None
         }
+    };
+    if let Some((_, engine)) = detached {
+        engine.shutdown();
+        crate::android_log::log("nativeDestroyEngine: engine shut down");
     }
 }
 

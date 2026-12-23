@@ -67,6 +67,7 @@ $targets = @(
 $nm = Join-Path $clangBin "llvm-nm.exe"
 $requiredSymbols = @(
     "Java_com_typebit_engine_NativeBridgeKt_nativeBridgeAbi",
+    "Java_com_typebit_engine_NativeBridgeKt_nativeEngineVersion",
     "Java_com_typebit_engine_NativeBridgeKt_nativeCreateEngine",
     "Java_com_typebit_engine_NativeBridgeKt_nativeMakeTorrent",
     "Java_com_typebit_engine_NativeBridgeKt_nativeMakeTorrentProgress",

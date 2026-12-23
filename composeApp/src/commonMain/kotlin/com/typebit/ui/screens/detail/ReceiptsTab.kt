@@ -167,6 +167,7 @@ fun ReceiptsTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier
 
         SectionTitle("校验他人回执")
         OutlinedTextField(
+            shape = MaterialTheme.shapes.large,
             value = foreignJson,
             onValueChange = { foreignJson = it },
             modifier = Modifier.fillMaxWidth().height(96.dp),

@@ -237,6 +237,8 @@ data class EngineStatsDto(
         val c_clean: Long = 0L,
         val c_clean_budget: Long = 0L,
         val c_dirty_entries: Long = 0L,
+        val c_assembly: Long = 0L,
+        val c_verification: Long = 0L,
         /** 1 = forwards to the configured upstreams, 0 = walks from the root (native/src/dns.rs). */
         val dns_mode: Long = 0L,
         val dns_queries: Long = 0L,

@@ -53,3 +53,13 @@ For the glass measurements, the emulator had two virtual CPUs, software CPU emul
 | AeroGlass | 45 | 45 | 1,150 ms | 4,950 ms |
 | LiquidGlass | 42 | 42 | 1,250 ms | 4,950 ms |
 | Gaussian blur | 46 | 46 | 1,000 ms | 4,950 ms |
+
+## Local verification of TypeBit engine 0.1.12
+
+The Windows app image transferred 65,536 bytes in each direction with a loopback peer and verified the payload. Seeding resumed after an in-process restart for a cache budget change and after relaunching the client. The JNI smoke test checked the linked version, ABI 7 and rejection of a handle from a previous engine instance. All 56 Compose tests and 65 Rust tests passed. Six Rust network diagnostics were skipped by the test suite.
+
+The native bridge passed `cargo check` on Windows with Rust 1.95.0 and for the Linux x86-64 target. Linux verification covered compilation.
+
+The Android debug APK includes four ABIs. The signature, 16 KiB ZIP alignment and both 64-bit libraries' 16 KiB segment alignment passed. The API 35 x86-64 emulator restored a paused Ubuntu task after an in-place upgrade and displayed the settings, files, pieces and statistics. A folder priority change applied to both files and survived an app restart. The ARM64 library also restored a task through emulator translation.
+
+In that emulator, the pieces page for `ubuntu-24.04.4-desktop-amd64.iso` displayed 25,390 pieces. Five `dumpsys meminfo` samples gave a median app PSS of 184,756 KiB before the upgrade and 168,094 KiB after it. This is a single before-and-after comparison of the whole app in that view.

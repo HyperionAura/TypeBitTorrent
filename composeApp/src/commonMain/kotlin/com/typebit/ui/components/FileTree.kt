@@ -1,5 +1,6 @@
 package com.typebit.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,16 +18,18 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.typebit.ui.screens.settings.CompactDropdown
@@ -94,10 +97,13 @@ fun buildFileTree(files: List<TreeLeaf>): List<FileTreeNode> {
     }
 
     val fileByIndex = files.associateBy { it.index }
+    val leafOrder = IntArray(files.size)
+    var cursor = 0
 
     fun build(key: String, name: String, isDir: Boolean, depth: Int): FileTreeNode {
         if (!isDir) {
             val f = fileByIndex[key.removePrefix("f:").toIntOrNull() ?: -1]
+            if (f != null) leafOrder[cursor++] = f.index
             return FileTreeNode(
                 key = key,
                 name = name,
@@ -110,11 +116,11 @@ fun buildFileTree(files: List<TreeLeaf>): List<FileTreeNode> {
             )
         }
         val kids = childrenOf[key] ?: emptyList()
+        val start = cursor
         val built = kids.map { (childKey, childName) ->
             build(childKey, childName, childKey.startsWith("d:"), depth + 1)
         }
         val size = built.sumOf { it.size }
-        val leaves = built.flatMap { it.leafIndices }
         return FileTreeNode(
             key = key,
             name = name,
@@ -123,14 +129,26 @@ fun buildFileTree(files: List<TreeLeaf>): List<FileTreeNode> {
             children = built,
             leafIndex = null,
             depth = depth,
-            leafIndices = leaves,
+            leafIndices = LeafIndexSlice(leafOrder, start, cursor - start),
         )
     }
 
     val rootEntries = (childrenOf[""] ?: emptyList())
-        .sortedWith(compareBy({ !it.second.startsWith("d:") }, { it.first.lowercase() }))
+        .sortedWith(compareBy({ !it.first.startsWith("d:") }, { it.first.lowercase() }))
     return rootEntries.map { (childKey, childName) ->
         build(childKey, childName, childKey.startsWith("d:"), 0)
+    }
+}
+
+/** Each folder borrows its contiguous range from the tree's depth-first file index. */
+private class LeafIndexSlice(
+    private val order: IntArray,
+    private val start: Int,
+    override val size: Int,
+) : AbstractList<Int>() {
+    override fun get(index: Int): Int {
+        if (index !in indices) throw IndexOutOfBoundsException("Leaf index $index out of $size")
+        return order[start + index]
     }
 }
 
@@ -141,8 +159,6 @@ val TREE_PRIORITY_LABELS = listOf("不下载", "正常", "高优先级")
 val TREE_PRIORITY_OPTIONS = listOf(0, 1, 2)
 
 const val MIXED_PRIORITY_LABEL = "混合"
-
-private enum class Tri { UNCHECKED, CHECKED, MIXED }
 
 @Composable
 fun FileTreeView(
@@ -173,26 +189,27 @@ fun FileTreeView(
     val rows = remember(visible) { visible.distinctBy { it.key } }
 
     LazyColumn(modifier.fillMaxWidth()) {
-        items(rows, key = { it.key }) { node ->
+        items(rows, key = { it.key }, contentType = { it.isDir }) { node ->
             val open = expanded[node.key] ?: true
-            val state = if (node.isDir) {
-                val sel = node.leafIndices.map(isSelected)
-                when {
-                    sel.isEmpty() || sel.none { it } -> Tri.UNCHECKED
-                    sel.all { it } -> Tri.CHECKED
-                    else -> Tri.MIXED
-                }
-            } else if (isSelected(node.leafIndex ?: -1)) Tri.CHECKED else Tri.UNCHECKED
-
-            val prio = if (node.isDir) {
-                val uniq = node.leafIndices.map(priority).toSet()
-                if (uniq.size == 1) uniq.first() else null
-            } else priority(node.leafIndex ?: 1)
+            val leaves = node.leafIndices
+            val state = if (!showSelection || leaves.isEmpty()) ToggleableState.Off else {
+                val first = isSelected(leaves[0])
+                if (leaves.any { isSelected(it) != first }) ToggleableState.Indeterminate
+                else ToggleableState(first)
+            }
+            val prio = leaves.firstOrNull()?.let { priority(it) }?.takeIf { first ->
+                leaves.all { priority(it) == first }
+            }
+            val colors = MaterialTheme.colorScheme
+            val showPreview = !node.isDir && onPreview != null && isVideo?.invoke(node.leafIndex ?: -1) == true
 
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = (node.depth * 18).dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(start = (node.depth.coerceAtMost(5) * 10).dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(if (node.isDir) colors.surfaceContainerHigh else colors.surfaceContainerLow)
+                    .padding(end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (node.isDir) {
@@ -209,21 +226,21 @@ fun FileTreeView(
                     Spacer(Modifier.width(28.dp))
                 }
                 Row(
-                    Modifier.weight(1f).clickable {
+                    Modifier.weight(1f).clickable(enabled = node.isDir || showSelection || showPreview) {
                         val idx = node.leafIndex ?: -1
                         when {
                             node.isDir -> expanded[node.key] = !open
                             showSelection -> onToggleLeaf(idx, !isSelected(idx))
-                            onPreview != null && isVideo?.invoke(idx) == true -> onPreview(idx)
+                            showPreview -> onPreview(idx)
                         }
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (showSelection) {
-                        Checkbox(
-                            checked = state != Tri.UNCHECKED,
-                            onCheckedChange = {
-                                val newSel = state != Tri.CHECKED
+                        TriStateCheckbox(
+                            state = state,
+                            onClick = {
+                                val newSel = state != ToggleableState.On
                                 if (node.isDir) onToggleDir(node.key, newSel)
                                 else onToggleLeaf(node.leafIndex ?: -1, newSel)
                             },
@@ -255,9 +272,7 @@ fun FileTreeView(
                         )
                     }
                 }
-                if (!node.isDir && onPreview != null &&
-                    isVideo?.invoke(node.leafIndex ?: -1) == true
-                ) {
+                if (showPreview) {
                     IconButton(onClick = { node.leafIndex?.let(onPreview) },
                         modifier = Modifier.width(28.dp)) {
                         Icon(
@@ -277,21 +292,15 @@ fun FileTreeView(
                         )
                     }
                 }
-                if (node.isDir) {
-                    Text(
-                        prio?.let { TREE_PRIORITY_LABELS[it.coerceIn(0, 2)] } ?: MIXED_PRIORITY_LABEL,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(64.dp),
-                    )
-                } else {
-                    CompactDropdown(
-                        options = TREE_PRIORITY_OPTIONS,
-                        selected = (prio ?: 1).coerceIn(0, 2),
-                        onSelect = { onPriorityLeaf(node.leafIndex ?: -1, it) },
-                        labelOf = { TREE_PRIORITY_LABELS[it.coerceIn(0, 2)] },
-                    )
-                }
+                CompactDropdown(
+                    options = TREE_PRIORITY_OPTIONS,
+                    selected = prio?.coerceIn(0, 2) ?: -1,
+                    onSelect = { value ->
+                        if (node.isDir) onPriorityDir(node.key, value)
+                        else node.leafIndex?.let { onPriorityLeaf(it, value) }
+                    },
+                    labelOf = { TREE_PRIORITY_LABELS.getOrNull(it) ?: MIXED_PRIORITY_LABEL },
+                )
             }
         }
     }
@@ -309,7 +318,7 @@ private fun collectVisible(
             if (match) {
                 out.add(n)
                 if (n.isDir && (expanded[n.key] ?: true)) walk(n.children)
-            } else if (n.isDir && subtreeMatches(n, q)) {
+            } else if (n.isDir) {
                 walk(n.children)
             }
         }
@@ -317,9 +326,6 @@ private fun collectVisible(
     walk(nodes)
     return out
 }
-
-private fun subtreeMatches(node: FileTreeNode, q: String): Boolean =
-    node.children.any { it.name.contains(q, ignoreCase = true) || subtreeMatches(it, q) }
 
 fun findNodeByKey(roots: List<FileTreeNode>, key: String): FileTreeNode? {
     for (r in roots) {

@@ -1,187 +1,179 @@
 package com.typebit.ui.screens.settings
 
 import androidx.compose.animation.AnimatedContent
-import com.typebit.ui.theme.TypeBitMotion
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.RssFeed
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RssFeed
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.typebit.data.AppSettings
+import com.typebit.platform.PlatformBackHandler
 import com.typebit.store.AppState
 import com.typebit.store.AppStore
 import com.typebit.ui.i18n.LocalStrings
+import com.typebit.ui.i18n.Strings
 import com.typebit.ui.i18n.TextKey
+import com.typebit.ui.theme.TypeBitMotion
 
-private enum class SettingsCategory {
-    BEHAVIOR,
-    APPEARANCE,
-    DOWNLOADS,
-    CONNECTION,
-    SPEED,
-    BIT_TORRENT,
-    BACKGROUND,
-    WEBUI,
-    ADVANCED,
-    RSS,
+private enum class SettingsCategory(val label: TextKey, val description: TextKey, val icon: ImageVector) {
+    APPEARANCE(TextKey.CATEGORY_APPEARANCE, TextKey.SETTINGS_APPEARANCE_SUMMARY, Icons.Rounded.Palette),
+    BEHAVIOR(TextKey.CATEGORY_BEHAVIOR, TextKey.SETTINGS_BEHAVIOR_SUMMARY, Icons.Rounded.Tune),
+    BACKGROUND(TextKey.CATEGORY_BACKGROUND, TextKey.SETTINGS_BACKGROUND_SUMMARY, Icons.Rounded.Bolt),
+    DOWNLOADS(TextKey.CATEGORY_DOWNLOADS, TextKey.SETTINGS_DOWNLOADS_SUMMARY, Icons.Rounded.Download),
+    SPEED(TextKey.CATEGORY_SPEED, TextKey.SETTINGS_SPEED_SUMMARY, Icons.Rounded.Speed),
+    CONNECTION(TextKey.CATEGORY_CONNECTION, TextKey.SETTINGS_CONNECTION_SUMMARY, Icons.Rounded.Wifi),
+    BIT_TORRENT(TextKey.CATEGORY_BITTORRENT, TextKey.SETTINGS_BITTORRENT_SUMMARY, Icons.Rounded.Cloud),
+    RSS(TextKey.CATEGORY_RSS, TextKey.SETTINGS_RSS_SUMMARY, Icons.Rounded.RssFeed),
+    WEBUI(TextKey.CATEGORY_WEBUI, TextKey.SETTINGS_WEBUI_SUMMARY, Icons.Rounded.Language),
+    ADVANCED(TextKey.CATEGORY_ADVANCED, TextKey.SETTINGS_ADVANCED_SUMMARY, Icons.Rounded.Settings),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class CategoryGroup(val label: TextKey, val entries: List<SettingsCategory>)
+
+private val categoryGroups = listOf(
+    CategoryGroup(TextKey.SETTINGS_APP_GROUP, listOf(SettingsCategory.APPEARANCE, SettingsCategory.BEHAVIOR, SettingsCategory.BACKGROUND)),
+    CategoryGroup(TextKey.SETTINGS_TRANSFER_GROUP, listOf(SettingsCategory.DOWNLOADS, SettingsCategory.SPEED, SettingsCategory.CONNECTION, SettingsCategory.BIT_TORRENT)),
+    CategoryGroup(TextKey.SETTINGS_SERVICES_GROUP, listOf(SettingsCategory.RSS, SettingsCategory.WEBUI, SettingsCategory.ADVANCED)),
+)
+
 @Composable
 fun SettingsScreen(
     state: AppState,
     store: AppStore,
     onBack: () -> Unit,
     showBack: Boolean = true,
-    listBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    listBottomPadding: Dp = 0.dp,
+    active: Boolean = true,
 ) {
+    var category by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     val strings = LocalStrings.current
-    var category by rememberSaveable { mutableIntStateOf(0) }
-    val categories = SettingsCategory.entries
-    val onChange: (com.typebit.data.AppSettings) -> Unit = store::updateSettings
     val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val pages = rememberSaveableStateHolder()
+    val update: (AppSettings) -> Unit = remember(store) { store::updateSettings }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        strings[TextKey.SETTINGS],
-                        style = MaterialTheme.typography.titleLargeEmphasized,
-                    )
-                },
-                navigationIcon = {
-                    if (showBack) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = strings[TextKey.BACK],
-                            )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= 680.dp) {
+            val selected = category ?: SettingsCategory.BEHAVIOR
+            SettingsPageBar(strings[TextKey.SETTINGS], if (showBack) onBack else null) { padding ->
+                Row(
+                    Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    SettingsSidebar(selected, { category = it }, listBottomPadding)
+                    AnimatedContent(
+                        targetState = selected,
+                        modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds(),
+                        transitionSpec = { TypeBitMotion.containerTransition(targetState.ordinal > initialState.ordinal, leftToRight) },
+                        label = "settingsCategory",
+                    ) { page ->
+                        pages.SaveableStateProvider(page.name) {
+                            SettingsCategoryPage(page, state, store, update, listBottomPadding)
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-            )
-        },
-    ) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-        if (maxWidth >= 680.dp) {
-            Row(Modifier.fillMaxSize().padding(12.dp)) {
-                Column(
-                    Modifier
-                        .width(212.dp)
-                        .fillMaxHeight()
-                        .clip(MaterialTheme.shapes.extraLargeIncreased)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .verticalScroll(rememberScrollState())
-                        .padding(10.dp),
-                ) {
-                    Text(
-                        strings[TextKey.CATEGORIES],
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                    categories.forEachIndexed { i, c ->
-                        NavigationDrawerItem(
-                            label = { Text(categoryLabel(c, strings)) },
-                            selected = category == i,
-                            onClick = { category = i },
-                            icon = { Icon(categoryIcon(c), contentDescription = null) },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
-                            modifier = Modifier.padding(vertical = 2.dp),
-                        )
-                    }
                 }
-                SettingsCategoryPane(categories[category], state, store, onChange, leftToRight, listBottomPadding,
-                    Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp))
             }
         } else {
-            Column(Modifier.fillMaxSize()) {
-                MobileCategoryBar(categories, category) { category = it }
-                SettingsCategoryPane(categories[category], state, store, onChange, leftToRight, listBottomPadding,
-                    Modifier.weight(1f).fillMaxWidth())
-            }
-        }
-        }
-    }
-}
-
-@Composable
-private fun SettingsCategoryPane(
-    selected: SettingsCategory,
-    state: AppState,
-    store: AppStore,
-    onChange: (com.typebit.data.AppSettings) -> Unit,
-    leftToRight: Boolean,
-    bottomPadding: androidx.compose.ui.unit.Dp,
-    modifier: Modifier,
-) {
-    AnimatedContent(
-        targetState = selected,
-        modifier = modifier.clipToBounds(),
-        transitionSpec = { TypeBitMotion.containerTransition(targetState.ordinal > initialState.ordinal, leftToRight) },
-        label = "settingsCategory",
-    ) { category ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 900.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp + bottomPadding)) {
-                CategoryContent(category, state.settings, onChange, state, store)
+            PlatformBackHandler(enabled = active && category != null) { category = null }
+            SharedTransitionLayout {
+                AnimatedContent(
+                    targetState = category,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    transitionSpec = { TypeBitMotion.containerTransition(targetState != null, leftToRight) },
+                    label = "settingsPage",
+                ) { page ->
+                    val visibility = this
+                    val sharedIcon: @Composable (SettingsCategory) -> Modifier = { item ->
+                        Modifier.sharedBounds(
+                            rememberSharedContentState(item.name), visibility,
+                            boundsTransform = { _, _ -> TypeBitMotion.sharedBounds },
+                        )
+                    }
+                    pages.SaveableStateProvider(page?.name ?: "overview") {
+                        if (page == null) {
+                            SettingsPageBar(strings[TextKey.SETTINGS], if (showBack) onBack else null, showTitle = showBack) { padding ->
+                                SettingsDirectory(
+                                    onSelect = { category = it },
+                                    bottomPadding = listBottomPadding,
+                                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                                    showHeading = !showBack,
+                                    iconModifier = sharedIcon,
+                                )
+                            }
+                        } else {
+                            SettingsPageBar(strings[page.label], { category = null }) { padding ->
+                                SettingsCategoryPage(
+                                    page, state, store, update, listBottomPadding,
+                                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                                    iconModifier = sharedIcon(page),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -189,85 +181,165 @@ private fun SettingsCategoryPane(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MobileCategoryBar(
-    categories: List<SettingsCategory>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
+private fun SettingsPageBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    showTitle: Boolean = true,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical),
+        topBar = {
+            if (showTitle) {
+                TopAppBar(
+                    title = { Text(title, style = MaterialTheme.typography.titleLargeEmphasized) },
+                    navigationIcon = {
+                        if (onBack != null) {
+                            FilledTonalIconButton(onClick = onBack, modifier = Modifier.padding(start = 6.dp)) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, LocalStrings.current[TextKey.BACK])
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+            }
+        },
+        content = content,
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsDirectory(
+    onSelect: (SettingsCategory) -> Unit,
+    bottomPadding: Dp,
+    modifier: Modifier,
+    showHeading: Boolean,
+    iconModifier: @Composable (SettingsCategory) -> Modifier,
+) {
+    val strings = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding + 16.dp),
     ) {
-        categories.forEachIndexed { i, c ->
-            FilterChip(
-                selected = selected == i,
-                onClick = { onSelect(i) },
-                label = { Text(categoryLabel(c, LocalStrings.current)) },
-                leadingIcon = {
-                    Icon(
-                        categoryIcon(c),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                shape = MaterialTheme.shapes.large,
+        if (showHeading) item(key = "title", contentType = "heading") {
+            Text(
+                strings[TextKey.SETTINGS],
+                modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 16.dp).semantics { heading() },
+                style = MaterialTheme.typography.headlineLargeEmphasized,
             )
+        }
+        categoryGroups.forEach { group ->
+            item(key = group.label.name, contentType = "heading") {
+                Text(
+                    strings[group.label], Modifier.padding(start = 12.dp, top = 12.dp, bottom = 8.dp).semantics { heading() },
+                    style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            items(group.entries.size, key = { group.entries[it].name }, contentType = { "category" }) { index ->
+                val category = group.entries[index]
+                SegmentedListItem(
+                    onClick = { onSelect(category) },
+                    shapes = ListItemDefaults.segmentedShapes(index, group.entries.size),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = ListItemDefaults.SegmentedGap),
+                    colors = ListItemDefaults.segmentedColors(containerColor = colors.surfaceContainerLow),
+                    leadingContent = { CategoryIcon(category, iconModifier(category)) },
+                    supportingContent = { Text(strings[category.description]) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                ) { Text(strings[category.label], style = MaterialTheme.typography.titleMediumEmphasized) }
+            }
         }
     }
 }
 
 @Composable
-private fun CategoryContent(
-    category: SettingsCategory,
-    settings: com.typebit.data.AppSettings,
-    onChange: (com.typebit.data.AppSettings) -> Unit,
-    state: AppState,
-    store: AppStore,
-) {
-    when (category) {
-        SettingsCategory.BEHAVIOR -> BehaviorSection(settings, onChange)
-        SettingsCategory.APPEARANCE -> AppearanceSection(settings, onChange)
-        SettingsCategory.DOWNLOADS -> DownloadsSection(settings, onChange)
-        SettingsCategory.CONNECTION -> ConnectionSection(settings, onChange)
-        SettingsCategory.SPEED -> SpeedSection(settings, onChange)
-        SettingsCategory.BIT_TORRENT -> BitTorrentSection(settings, onChange, state, store)
-        SettingsCategory.BACKGROUND -> BackgroundSection(settings, onChange)
-        SettingsCategory.WEBUI -> WebUiSection(settings, onChange)
-        SettingsCategory.ADVANCED -> AdvancedSection(settings, onChange)
-        SettingsCategory.RSS -> RssSection(settings, onChange)
+private fun SettingsSidebar(selected: SettingsCategory, onSelect: (SettingsCategory) -> Unit, bottomPadding: Dp) {
+    val strings = LocalStrings.current
+    Surface(
+        modifier = Modifier.width(218.dp).fillMaxHeight().padding(bottom = 12.dp),
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        LazyColumn(contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = bottomPadding + 8.dp)) {
+            items(SettingsCategory.entries, key = SettingsCategory::name) { category ->
+                NavigationDrawerItem(
+                    label = { Text(strings[category.label]) },
+                    selected = selected == category,
+                    onClick = { onSelect(category) },
+                    icon = { Icon(category.icon, contentDescription = null) },
+                )
+            }
+        }
     }
-}
-
-private fun categoryIcon(c: SettingsCategory): androidx.compose.ui.graphics.vector.ImageVector = when (c) {
-    SettingsCategory.BEHAVIOR -> Icons.Default.Psychology
-    SettingsCategory.APPEARANCE -> Icons.Default.Palette
-    SettingsCategory.DOWNLOADS -> Icons.Default.Download
-    SettingsCategory.CONNECTION -> Icons.Default.Dns
-    SettingsCategory.SPEED -> Icons.Default.Speed
-    SettingsCategory.BIT_TORRENT -> Icons.Default.Link
-    SettingsCategory.BACKGROUND -> Icons.Default.Sync
-    SettingsCategory.WEBUI -> Icons.Default.Language
-    SettingsCategory.ADVANCED -> Icons.Default.Settings
-    SettingsCategory.RSS -> Icons.Default.RssFeed
 }
 
 @Composable
-private fun categoryLabel(
-    category: SettingsCategory,
-    strings: com.typebit.ui.i18n.Strings,
-): String =
-    when (category) {
-        SettingsCategory.BEHAVIOR -> strings[TextKey.CATEGORY_BEHAVIOR]
-        SettingsCategory.APPEARANCE -> strings[TextKey.CATEGORY_APPEARANCE]
-        SettingsCategory.DOWNLOADS -> strings[TextKey.CATEGORY_DOWNLOADS]
-        SettingsCategory.CONNECTION -> strings[TextKey.CATEGORY_CONNECTION]
-        SettingsCategory.SPEED -> strings[TextKey.CATEGORY_SPEED]
-        SettingsCategory.BIT_TORRENT -> strings[TextKey.CATEGORY_BITTORRENT]
-        SettingsCategory.BACKGROUND -> strings[TextKey.CATEGORY_BACKGROUND]
-        SettingsCategory.WEBUI -> strings[TextKey.CATEGORY_WEBUI]
-        SettingsCategory.ADVANCED -> strings[TextKey.CATEGORY_ADVANCED]
-        SettingsCategory.RSS -> strings[TextKey.CATEGORY_RSS]
+private fun SettingsCategoryPage(
+    page: SettingsCategory,
+    state: AppState,
+    store: AppStore,
+    update: (AppSettings) -> Unit,
+    bottomPadding: Dp,
+    modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomPadding + 16.dp),
+    ) {
+        item(key = "summary", contentType = "summary") {
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                Modifier.widthIn(max = SettingsContentWidth).fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLargeIncreased,
+                color = colors.secondaryContainer,
+            ) {
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CategoryIcon(page, iconModifier, 48.dp)
+                    Text(strings[page.description], style = MaterialTheme.typography.titleMediumEmphasized)
+                }
+            }
+        }
+        categoryGroups(page, state, strings, store, update)
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CategoryIcon(category: SettingsCategory, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    val colors = MaterialTheme.colorScheme
+    val shape: Shape = if (category == SettingsCategory.APPEARANCE) MaterialShapes.Cookie6Sided.toShape() else MaterialTheme.shapes.large
+    Surface(modifier.size(size), shape = shape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(category.icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+private fun LazyListScope.categoryGroups(
+    category: SettingsCategory,
+    state: AppState,
+    strings: Strings,
+    store: AppStore,
+    update: (AppSettings) -> Unit,
+) {
+    val settings = state.settings
+    when (category) {
+        SettingsCategory.BEHAVIOR -> behaviorGroups(settings, strings, update)
+        SettingsCategory.APPEARANCE -> appearanceGroups(settings, update)
+        SettingsCategory.DOWNLOADS -> downloadGroups(settings, update)
+        SettingsCategory.CONNECTION -> connectionGroups(settings, update)
+        SettingsCategory.SPEED -> speedGroups(settings, update)
+        SettingsCategory.BIT_TORRENT -> bitTorrentGroups(settings, update, state, store)
+        SettingsCategory.BACKGROUND -> item("background", "settingsGroup") { BackgroundSection(settings, update) }
+        SettingsCategory.WEBUI -> webUiGroups(settings, update)
+        SettingsCategory.ADVANCED -> advancedGroups(settings, update)
+        SettingsCategory.RSS -> rssGroups(settings, update)
+    }
+}

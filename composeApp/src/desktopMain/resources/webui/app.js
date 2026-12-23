@@ -870,12 +870,15 @@ async function refreshStats() {
       ['读缓存命中率（按字节）', readBytes > 0 ? fmtPercent(stats.c_read_hits / readBytes) : '—'],
       ['缓存读取量', fmtBytes(stats.c_read_hits)], ['磁盘读取量', fmtBytes(stats.c_read_bytes)],
       ['磁盘读取次数', String(stats.c_read_ops)],
+      ['磁盘缓存缓冲', fmtBytes(stats.c_buf)],
+      ['分块组装缓冲', fmtBytes(stats.c_assembly)],
+      ['分块校验缓冲', fmtBytes(stats.c_verification)],
     ];
     for (const [k, v] of cacheRows) {
       box.appendChild(el('div', { class: 'item' }, [el('span', { class: 'k', text: k }), el('span', { class: 'v', text: v })]));
     }
     for (const [k, v] of Object.entries(stats)) {
-      if (['c_read_hits', 'c_read_bytes', 'c_read_ops'].includes(k)) continue;
+      if (['c_read_hits', 'c_read_bytes', 'c_read_ops', 'c_buf', 'c_assembly', 'c_verification'].includes(k)) continue;
       box.appendChild(el('div', { class: 'item' }, [el('span', { class: 'k', text: k }), el('span', { class: 'v', text: String(v) })]));
     }
   } else box.textContent = '等待引擎统计数据…';
@@ -943,7 +946,7 @@ const SETTING_SECTIONS = [
       ['maxPeersPerTorrent', 'num', '每任务最大连接数'],
       ['requestPipeline', 'num', '请求流水线深度'],
       ['requestTimeoutMs', 'num', '单块请求超时（毫秒）'],
-      ['cacheBytes', 'num', '磁盘写缓存（字节）', true],
+      ['cacheBytes', 'num', '引擎缓存预算（字节，磁盘写缓存与分块缓冲各使用一份）', true],
     ],
   },
   {

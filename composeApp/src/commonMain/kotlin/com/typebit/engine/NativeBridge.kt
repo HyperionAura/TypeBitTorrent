@@ -6,6 +6,8 @@ package com.typebit.engine
 /** ABI exported by the loaded library, checked against [EXPECTED_BRIDGE_ABI] before the first real call. */
 expect fun nativeBridgeAbi(): Int
 
+expect fun nativeEngineVersion(): String
+
 /** Creates the engine worker; returns an opaque handle (0 on failure). */
 expect fun nativeCreateEngine(configJson: String, saveDir: String): Long
 

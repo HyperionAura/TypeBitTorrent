@@ -179,6 +179,7 @@ fun AddTorrentScreen(
         ) {
             Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLargeIncreased,
                     colors =
                             CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -192,6 +193,7 @@ fun AddTorrentScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                            shape = MaterialTheme.shapes.large,
                             value = magnet,
                             onValueChange = { magnet = it },
                             readOnly = resolving || magnetHash != null,
@@ -219,6 +221,7 @@ fun AddTorrentScreen(
             if (resolving) {
                 Card(
                         modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraLarge,
                         colors =
                                 CardDefaults.cardColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -243,6 +246,7 @@ fun AddTorrentScreen(
             resolveError?.let { err ->
                 Card(
                         modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraLarge,
                         colors =
                                 CardDefaults.cardColors(
                                         containerColor = MaterialTheme.colorScheme.errorContainer
@@ -260,6 +264,7 @@ fun AddTorrentScreen(
             preview?.let { p ->
                 Card(
                         modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraLargeIncreased,
                         colors =
                                 CardDefaults.cardColors(
                                         containerColor =
@@ -347,6 +352,7 @@ fun AddTorrentScreen(
 
             Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLargeIncreased,
                     colors =
                             CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -360,6 +366,7 @@ fun AddTorrentScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                            shape = MaterialTheme.shapes.large,
                             value = saveDir,
                             onValueChange = { saveDir = it },
                             label = { Text("保存到") },
@@ -377,6 +384,7 @@ fun AddTorrentScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                            shape = MaterialTheme.shapes.large,
                             value = tagsText,
                             onValueChange = { tagsText = it },
                             label = { Text("标签（逗号分隔）") },

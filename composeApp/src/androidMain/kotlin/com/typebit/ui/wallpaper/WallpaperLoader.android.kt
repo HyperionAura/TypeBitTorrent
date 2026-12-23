@@ -1,30 +1,35 @@
 package com.typebit.ui.wallpaper
 
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 
-/** Decoded-memory cap of ~25 MiB (2500×2500×4 B): larger sources are sample-reduced to fit. */
-private const val MAX_EDGE = 2500
-
 actual fun loadWallpaperBitmap(path: String?): ImageBitmap? {
     if (path.isNullOrBlank()) return null
     return runCatching {
-        val bytes = File(path).readBytes()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(File(path))
+            return@runCatching ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val (width, height) = info.size.let { it.width to it.height }
+                val longEdge = maxOf(width, height)
+                if (longEdge > MAX_WALLPAPER_EDGE) {
+                    val scale = MAX_WALLPAPER_EDGE.toDouble() / longEdge
+                    decoder.setTargetSize((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+                }
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }.asImageBitmap()
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val full =
-            BitmapFactory.Options().apply {
-                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
-            }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, full)?.asImageBitmap()
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val options = BitmapFactory.Options().apply {
+            val edge = maxOf(bounds.outWidth, bounds.outHeight)
+            inSampleSize = 1
+            while ((edge - 1) / inSampleSize >= MAX_WALLPAPER_EDGE) inSampleSize *= 2
+        }
+        BitmapFactory.decodeFile(path, options)?.asImageBitmap()
     }.getOrNull()
-}
-
-private fun computeSampleSize(w: Int, h: Int): Int {
-    if (w <= 0 || h <= 0) return 1
-    var s = 1
-    while (maxOf(w, h) / (s * 2) >= MAX_EDGE) s *= 2
-    return s.coerceAtLeast(1)
 }

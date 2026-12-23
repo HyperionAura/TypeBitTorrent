@@ -55,6 +55,7 @@ data class AppState(
     val filteredTorrents: List<Torrent>
         get() {
             val q = searchQuery.trim()
+            if (filter == TorrentFilter.ALL && q.isEmpty()) return torrents
             return torrents.filter { t ->
                 t.matchesFilter(filter) &&
                     (q.isEmpty() || t.name.contains(q, ignoreCase = true) || t.hash.contains(q, ignoreCase = true))

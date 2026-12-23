@@ -24,11 +24,11 @@ fun blurWallpaper(src: ImageBitmap, radiusPx: Float): ImageBitmap {
 }
 
 /** Working edge length of the background bitmap; 1440 stays crisp on hi-DPI screens. */
-private const val MAX_BG_EDGE = 1440
+internal const val MAX_WALLPAPER_EDGE = 1440
 
 fun prepareWallpaper(src: ImageBitmap, radiusPx: Float): ImageBitmap {
-    val small = downscaleImage(src, MAX_BG_EDGE)
-    return blurWallpaper(small, radiusPx)
+    val small = downscaleImage(src, MAX_WALLPAPER_EDGE)
+    return blurWallpaper(small, radiusPx.takeIf { it.isFinite() } ?: 0f)
 }
 
 fun downscaleImage(src: ImageBitmap, maxEdge: Int): ImageBitmap {

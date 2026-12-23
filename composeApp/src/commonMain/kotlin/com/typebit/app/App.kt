@@ -81,7 +81,8 @@ fun App() {
                         ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
 
-        var wallpaper by remember { mutableStateOf<WallpaperSource?>(null) }
+        var wallpaper by remember(appearance.wallpaperPath, appearance.wallpaperEnabled) { mutableStateOf<WallpaperSource?>(null) }
+        var wallpaperDecoded by remember(appearance.wallpaperPath, appearance.wallpaperEnabled) { mutableStateOf(false) }
         LaunchedEffect(appearance.wallpaperPath, appearance.wallpaperEnabled) {
                 wallpaper =
                         if (appearance.wallpaperEnabled) {
@@ -96,9 +97,10 @@ fun App() {
                         } else {
                                 null
                         }
+                wallpaperDecoded = true
         }
 
-        var blurredWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
+        var blurredWallpaper by remember(appearance.wallpaperPath, appearance.wallpaperEnabled) { mutableStateOf<ImageBitmap?>(null) }
         LaunchedEffect(wallpaper, appearance.wallpaperEnabled, appearance.blurRadiusPx) {
                 val source = wallpaper
                 blurredWallpaper = if (appearance.wallpaperEnabled && source != null) {
@@ -121,6 +123,8 @@ fun App() {
                         wallpaperFit = appearance.wallpaperFit,
                         wallpaperOffsetY = appearance.wallpaperOffsetY,
                         wallpaperBrightness = wallpaper?.brightness ?: 0.5f,
+                        wallpaperLoading = appearance.wallpaperEnabled && appearance.wallpaperPath.isNotBlank() &&
+                                (!wallpaperDecoded || (wallpaper != null && blurredWallpaper == null)),
                 ) { AppRoot(store) }
         }
 }
@@ -186,8 +190,6 @@ internal fun AppRoot(store: AppStore) {
                                 )
                         Route.RSS ->
                                 RssScreen(
-                                        state = state,
-                                        store = store,
                                         onBack = { onRoute(Route.MAIN) },
                                 )
                         Route.ABOUT ->

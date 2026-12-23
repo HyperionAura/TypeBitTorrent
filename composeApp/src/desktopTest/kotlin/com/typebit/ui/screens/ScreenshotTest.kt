@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -15,8 +16,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -25,6 +29,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import com.typebit.ui.screens.detail.PeerRow
+import com.typebit.ui.screens.detail.PiecesTab
 import com.typebit.ui.util.Format
 import com.typebit.data.SettingsRepository
 import com.typebit.data.NavigationGlass
@@ -70,7 +75,9 @@ class ScreenshotTest {
         val store = makeStore()
         rule.setContent {
             TypeBitTheme(seedArgb = 0xFF0061A4.toInt(), darkTheme = true) {
-                SettingsScreen(state = store.state.value, store = store, onBack = {})
+                Box(Modifier.size(900.dp, 680.dp)) {
+                    SettingsScreen(state = store.state.value, store = store, onBack = {})
+                }
             }
         }
         rule.onNodeWithText("行为").assertExists()
@@ -79,8 +86,28 @@ class ScreenshotTest {
         rule.onNodeWithText("外观").performClick()
         rule.onNodeWithText("主题模式").assertExists()
         rule.onNodeWithText("壁纸").assertExists()
-        rule.onNodeWithText("动态色彩 (Monet)").assertExists()
+        rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("主题模式"))).performScrollToKey("seed")
+        rule.onNodeWithText("动态色彩 (Monet)").assertIsDisplayed()
         save(rule.onRoot().captureToImage(), "settings-dark.png")
+    }
+
+    @Test
+    fun compactSettingsRestoresDirectoryAndCategoryScroll() {
+        val store = makeStore()
+        rule.setContent {
+            TypeBitTheme(seedArgb = 0xFF0061A4.toInt(), darkTheme = false) {
+                Box(Modifier.size(390.dp, 600.dp)) {
+                    SettingsScreen(state = store.state.value, store = store, onBack = {})
+                }
+            }
+        }
+        rule.onNode(hasScrollToIndexAction()).performScrollToKey("CONNECTION")
+        rule.onNodeWithText("连接").assertIsDisplayed().performClick()
+        rule.onNode(hasScrollToIndexAction()).performScrollToKey("proxy")
+        rule.onNodeWithText("代理").assertIsDisplayed()
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.onNodeWithText("连接").assertIsDisplayed().performClick()
+        rule.onNodeWithText("代理").assertIsDisplayed()
     }
 
     private val item = Torrent(
@@ -91,6 +118,19 @@ class ScreenshotTest {
             trackers = emptyList(), files = emptyList(), seeds = 1, peers = 1, downSpeed = 0, upSpeed = 0,
             completedAt = null, category = "", tags = emptyList(),
         )
+
+    @Test
+    fun pieceGridRendersLargeTorrentWithinViewport() {
+        val manyPieces = item.copy(pieceCount = 24_000_000, havePieces = 23_000_000)
+        rule.setContent {
+            TypeBitTheme(seedArgb = 0xFF0061A4.toInt(), darkTheme = false) {
+                Box(Modifier.size(390.dp, 600.dp)) { PiecesTab(manyPieces) }
+            }
+        }
+        rule.onNodeWithText("已验证 23000000 / 24000000 分块 (95%)").assertIsDisplayed()
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(100_000)
+        rule.onNodeWithText("已验证 23000000 / 24000000 分块 (95%)").assertIsDisplayed()
+    }
 
     @Test
     fun mobileGlassModesRenderAndAddOpensFromTorrents() {
@@ -111,6 +151,7 @@ class ScreenshotTest {
             rule.runOnIdle { mode.value = glass }
             rule.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
             save(rule.onNodeWithTag("compact").captureToImage(), "compact-${glass.name.lowercase()}.png")
+            for (label in listOf("种子", "搜索", "RSS", "设置")) rule.onNodeWithText(label).assertIsDisplayed()
             rule.onNodeWithContentDescription("添加种子").performClick()
             rule.runOnIdle {
                 check(route == Route.ADD)

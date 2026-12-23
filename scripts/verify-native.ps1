@@ -31,6 +31,11 @@ $runtime = Join-Path $root "composeApp\src\commonMain\kotlin\com\typebit\engine\
 $bridge = Join-Path $root "composeApp\src\commonMain\kotlin\com\typebit\engine\NativeBridge.kt"
 
 $failures = New-Object System.Collections.Generic.List[string]
+$nativeInputs = @(
+    Get-ChildItem -LiteralPath (Join-Path $native "src") -Filter *.rs -Recurse
+    Get-Item -LiteralPath @("$native\Cargo.toml", "$native\Cargo.lock", "$native\build.rs")
+)
+$newestNativeInput = $nativeInputs | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
 
 # ---------------------------------------------------------------- 1) ABI numbers
 $sourceAbi = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $native "src\lib.rs")), 'pub const JNI_ABI: jint = (\d+);')
@@ -65,21 +70,11 @@ function Test-Exports {
         $script:failures.Add("$Label missing: $Binary (run scripts\build-desktop.ps1 / build-android.ps1)")
         return
     }
-    # Staleness. This script verifies binaries, it does not build them, so a
-    # green run over a library that predates the Rust source is worse than no
-    # check at all: it is a false negative that ships. Comparing against the
-    # newest source file is enough to catch the real case (edit, then verify
-    # without rebuilding), and it is why every failure message names the script
-    # that rebuilds.
+    # The lockfile and build script also affect the engine version embedded in the library.
     $binaryTime = (Get-Item -LiteralPath $Binary).LastWriteTimeUtc
-    $newest = Get-ChildItem -LiteralPath (Join-Path $script:native "src") -Filter *.rs -Recurse |
-        Sort-Object LastWriteTimeUtc -Descending |
-        Select-Object -First 1
-    $manifest = Get-Item -LiteralPath (Join-Path $script:native "Cargo.toml")
-    if ($manifest.LastWriteTimeUtc -gt $binaryTime) { $newest = $manifest }
-    if ($newest -and $newest.LastWriteTimeUtc -gt $binaryTime) {
+    if ($script:newestNativeInput.LastWriteTimeUtc -gt $binaryTime) {
         $script:failures.Add(
-            "$Label is older than $($newest.Name) - rebuild before verifying " +
+            "$Label is older than $($script:newestNativeInput.Name) - rebuild before verifying " +
             "(scripts\build-desktop.ps1 / build-android.ps1)"
         )
         return

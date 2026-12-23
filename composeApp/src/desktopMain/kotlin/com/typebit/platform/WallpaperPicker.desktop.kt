@@ -2,13 +2,16 @@ package com.typebit.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import java.io.FilenameFilter
 
 @Composable
-actual fun rememberWallpaperPicker(onPicked: (String) -> Unit): () -> Unit {
+actual fun rememberWallpaperPicker(currentPath: String, onPicked: (String) -> Unit): () -> Unit {
+    val latestOnPicked by rememberUpdatedState(onPicked)
     return remember {
         {
             val dialog = FileDialog(null as Frame?, "选择壁纸图片", FileDialog.LOAD)
@@ -26,7 +29,7 @@ actual fun rememberWallpaperPicker(onPicked: (String) -> Unit): () -> Unit {
                 val f = File(dir, file)
                 if (f.isFile) {
                     // Hand the result to the caller off the picker call stack.
-                    onPicked(f.absolutePath)
+                    latestOnPicked(f.absolutePath)
                 }
             }
         }

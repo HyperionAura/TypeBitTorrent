@@ -60,6 +60,7 @@ import com.typebit.store.AppState
 import com.typebit.store.AppStore
 import com.typebit.ui.components.EmptyState
 import com.typebit.ui.components.StatusBadge
+import com.typebit.ui.theme.TypeBitMotion
 import com.typebit.ui.util.Format
 import kotlinx.coroutines.launch
 
@@ -109,9 +110,11 @@ fun SearchScreen(
         )
     }
 
-    val localResults: List<Torrent> =
-        if (query.isBlank()) emptyList()
-        else state.torrents.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val localResults: List<Torrent> = remember(query, state.torrents) {
+        val keyword = query.trim()
+        if (keyword.isEmpty()) emptyList()
+        else state.torrents.filter { it.name.contains(keyword, ignoreCase = true) }
+    }
 
     fun runSearch() {
         val q = query.trim()
@@ -139,7 +142,7 @@ fun SearchScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("搜索") },
+                title = { Text("搜索", style = MaterialTheme.typography.titleLargeEmphasized) },
                 navigationIcon = {
                     if (showBack) {
                         IconButton(onClick = onBack) {
@@ -155,9 +158,10 @@ fun SearchScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("搜索种子（自动抓取 Nyaa / 1337x / TPB / 黑马磁力 / 磁力多 / 搜番）…") },
+                label = { Text("搜索种子") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
@@ -204,6 +208,7 @@ fun SearchScreen(
                                 result = r,
                                 added = addedMagnets[r.magnet] == true,
                                 onAdd = { addResult(r) },
+                                modifier = Modifier.animateItem(TypeBitMotion.emphasized, TypeBitMotion.listPlacement, TypeBitMotion.emphasized),
                             )
                         }
                     }
@@ -224,7 +229,9 @@ fun SearchScreen(
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = listBottomPadding)) {
                         items(localResults, key = { it.hash }) { t ->
                             Card(
-                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                 Modifier.animateItem(TypeBitMotion.emphasized, TypeBitMotion.listPlacement, TypeBitMotion.emphasized)
+                                     .fillMaxWidth().padding(vertical = 4.dp),
+                                 shape = MaterialTheme.shapes.extraLarge,
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                             ) {
                                 Row(
@@ -266,7 +273,7 @@ private fun EngineStatusRow(p: SearchEngineProgress) {
             SearchPhase.FAILED -> "不可达" to MaterialTheme.colorScheme.error
         }
     Surface(
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
@@ -300,9 +307,11 @@ private fun SearchResultCard(
     result: TorrentSearchResult,
     added: Boolean,
     onAdd: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Card(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(

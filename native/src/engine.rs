@@ -803,7 +803,11 @@ fn handle_cmd(
                     w.comma();
                 }
                 let hash = hex_of(&t.info_hash);
-                let ih = InfoHash::from_hex(&hash).ok();
+                let ih = match t.info_hash.as_slice() {
+                    bytes if bytes.len() == 20 => bytes.try_into().ok().map(InfoHash::v1),
+                    bytes if bytes.len() == 32 => bytes.try_into().ok().map(InfoHash::v2),
+                    _ => None,
+                };
                 let progress = ih
                     .as_ref()
                     .map(|h| engine.progress(h).clamp(0.0, 1.0))
@@ -815,13 +819,13 @@ fn handle_cmd(
                     .get(&hash)
                     .map(|m| {
                         (
-                            m.name.clone(),
+                            m.name.as_str(),
                             m.size,
                             m.piece_count as u64,
                             m.metadata_ready,
                         )
                     })
-                    .unwrap_or_else(|| (String::new(), 0, 0, false));
+                    .unwrap_or(("", 0, 0, false));
                 w.begin_object();
                 w.kv_string("h", &hash);
                 w.comma();
@@ -839,7 +843,7 @@ fn handle_cmd(
                 w.comma();
                 w.kv_string("hx", &hex_of(&t.have));
                 w.comma();
-                w.kv_string("name", &name);
+                w.kv_string("name", name);
                 w.comma();
                 w.kv_u64("size", size);
                 w.comma();
@@ -1098,7 +1102,13 @@ fn handle_cmd(
 // ---------- helpers ----------
 
 fn hex_of(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        text.push(HEX[usize::from(byte >> 4)] as char);
+        text.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    text
 }
 
 /// Decode a hex string; `None` on odd length / non-hex digits.
@@ -1459,6 +1469,10 @@ fn stats_to_json(
     w.kv_u64("c_clean_budget", st.cache_clean_budget);
     w.comma();
     w.kv_u64("c_dirty_entries", st.cache_dirty_entries as u64);
+    w.comma();
+    w.kv_u64("c_assembly", st.assembly_bytes);
+    w.comma();
+    w.kv_u64("c_verification", st.verification_bytes);
     w.comma();
     // Resolution health: how many answers came from the memo versus the OS
     // resolver, whether the resolver is forwarding or walking from the root,

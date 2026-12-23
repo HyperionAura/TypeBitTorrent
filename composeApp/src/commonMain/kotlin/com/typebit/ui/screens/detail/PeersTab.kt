@@ -1,6 +1,7 @@
 package com.typebit.ui.screens.detail
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,29 +55,32 @@ fun PeersTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier) {
                 .thenBy { it.addr },
         )
     }
-    val swarmDown = peers.sumOf { it.down.coerceAtLeast(0L) }
-    val swarmUp = peers.sumOf { it.up.coerceAtLeast(0L) }
+    val swarmDown = remember(peers) { peers.sumOf { it.down.coerceAtLeast(0L) } }
+    val swarmUp = remember(peers) { peers.sumOf { it.up.coerceAtLeast(0L) } }
 
-    Column(modifier.fillMaxSize().padding(16.dp)) {
-        Text(
-            "当前连接：${peers.size} · ↓ ${Format.speed(swarmDown)} · ↑ ${Format.speed(swarmUp)}",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Text("每个连接按引擎采样周期更新速率（默认 10 秒）",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    Column(modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.largeIncreased,
+            color = MaterialTheme.colorScheme.secondaryContainer) {
+            Text(
+                "${peers.size} 个连接 · ↓ ${Format.speed(swarmDown)} · ↑ ${Format.speed(swarmUp)}",
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
+        }
         if (peers.isEmpty()) {
             EmptyState(
                 title = "暂无连接的 Peers",
                 subtitle = "tracker / DHT 发现 peer 并完成握手后会显示在这里",
             )
         } else {
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // No `key` on purpose: a rapid reconnect can briefly list two connections
                 // from one endpoint, and duplicate LazyColumn keys crash the composition.
                 items(ordered) { p ->
-                    PeerRow(p)
+                    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        PeerRow(p, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
                 }
             }
         }
@@ -84,9 +88,9 @@ fun PeersTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun PeerRow(peer: PeerDto) {
+internal fun PeerRow(peer: PeerDto, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Bundled flag PNG: Windows cannot render flag emoji (they showed as boxes);

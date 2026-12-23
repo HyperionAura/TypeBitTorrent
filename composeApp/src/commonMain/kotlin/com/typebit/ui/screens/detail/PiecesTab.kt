@@ -1,8 +1,10 @@
 package com.typebit.ui.screens.detail
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,16 +14,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.typebit.model.Torrent
@@ -40,52 +43,62 @@ fun PiecesTab(torrent: Torrent, modifier: Modifier = Modifier) {
         return
     }
 
-    val bits = decodeHex(torrent.haveBitsHex)
-    val have = List(pieceCount) { i -> isHave(bits, i) }
-    val haveCount = have.count { it }
-    val s = TypeBitThemeColors.status
-// Live progress merges event-delivered counts with the verified bitfield.
-    val effectiveHave = (haveCount.coerceAtLeast(torrent.havePieces)).coerceAtMost(pieceCount)
+    val verified = torrent.havePieces.coerceIn(0, pieceCount)
+    val hex = torrent.haveBitsHex
+    val status = TypeBitThemeColors.status
+    val pending = status.download.copy(alpha = 0.25f)
+    val corner = MaterialTheme.shapes.extraSmall.topStart
+    val cellSize = 14.dp
+    val gap = 2.dp
 
     Column(modifier.fillMaxSize().padding(12.dp)) {
-        Text(
-            "已完成 $effectiveHave / $pieceCount 分块 (${(effectiveHave * 100 / pieceCount)}%)",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LegendDot(s.seed)
-            Spacer(Modifier.width(4.dp))
-            Text("已验证", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-            LegendDot(s.download)
-            Spacer(Modifier.width(4.dp))
-            Text("待下载", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxSize(),
+        Surface(
+            Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.largeIncreased,
+            color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            items(pieceCount) { i ->
-                PieceCell(has = have[i])
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "已验证 $verified / $pieceCount 分块 (${verified * 100L / pieceCount}%)",
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LegendDot(status.seed)
+                    Spacer(Modifier.width(4.dp))
+                    Text("已验证", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.width(12.dp))
+                    LegendDot(pending)
+                    Spacer(Modifier.width(4.dp))
+                    Text("待下载", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val columns = ((maxWidth + gap) / (cellSize + gap)).toInt().coerceAtLeast(1)
+            val rows = 1 + (pieceCount - 1) / columns
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(gap)) {
+                items(rows) { row ->
+                    val first = row * columns
+                    val count = minOf(columns, pieceCount - first)
+                    Canvas(Modifier.fillMaxWidth().height(cellSize)) {
+                        val cell = cellSize.toPx()
+                        val step = cell + gap.toPx()
+                        val shapeSize = Size(cell, cell)
+                        val radius = CornerRadius(corner.toPx(shapeSize, this))
+                        for (column in 0 until count) {
+                            drawRoundRect(
+                                color = if (isVerified(hex, first + column)) status.seed else pending,
+                                topLeft = Offset(column * step, 0f),
+                                size = shapeSize,
+                                cornerRadius = radius,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
-}
-
-@Composable
-private fun PieceCell(has: Boolean) {
-    val s = TypeBitThemeColors.status
-    Box(
-        Modifier
-            .size(14.dp)
-            .clip(MaterialTheme.shapes.extraSmall)
-            .background(if (has) s.seed else s.download.copy(alpha = 0.25f)),
-    )
 }
 
 @Composable
@@ -98,23 +111,7 @@ private fun LegendDot(color: Color) {
     )
 }
 
-/** MSB-first (BEP 3) hex bitfield -> per-piece booleans. */
-private fun decodeHex(hex: String): ByteArray {
-    if (hex.isEmpty()) return ByteArray(0)
-    val out = ArrayList<Byte>(hex.length / 2)
-    var i = 0
-    while (i + 1 < hex.length) {
-        val hi = hex[i].digitToIntOrNull(16) ?: 0
-        val lo = hex[i + 1].digitToIntOrNull(16) ?: 0
-        out.add(((hi shl 4) or lo).toByte())
-        i += 2
-    }
-    return out.toByteArray()
-}
-
-private fun isHave(bits: ByteArray, piece: Int): Boolean {
-    val byte = piece / 8
-    if (byte >= bits.size) return false
-    val bit = 7 - (piece % 8)
-    return (bits[byte].toInt() and (1 shl bit)) != 0
+private fun isVerified(hex: String, piece: Int): Boolean {
+    val digit = hex.getOrNull(piece / 4)?.digitToIntOrNull(16) ?: return false
+    return digit and (1 shl (3 - piece % 4)) != 0
 }

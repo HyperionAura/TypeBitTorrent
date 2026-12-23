@@ -113,7 +113,8 @@ fun DesktopMainScreen(
     val selected = state.selectedTorrent
     val visibleCategory = category?.takeIf { it in state.categories }
     val filtered = remember(state.torrents, state.filter, state.searchQuery, visibleCategory) {
-        state.filteredTorrents.filter { visibleCategory == null || it.category.ifBlank { UNCATEGORIZED } == visibleCategory }
+        val matches = state.filteredTorrents
+        if (visibleCategory == null) matches else matches.filter { it.category.ifBlank { UNCATEGORIZED } == visibleCategory }
     }
     val requestDelete: (Torrent) -> Unit = { torrent ->
         if (state.settings.behavior.confirmOnDelete) deleteFor = torrent

@@ -67,7 +67,7 @@ import com.typebit.ui.components.GlassNavigationBar
 import com.typebit.ui.components.GridTorrentCard
 import com.typebit.ui.components.usesNavigationBackdrop
 import com.typebit.ui.components.AddTorrentFab
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -221,11 +221,6 @@ private fun MobileSections(
     var actionsFor by remember { mutableStateOf<Torrent?>(null) }
     var renameFor by remember { mutableStateOf<Torrent?>(null) }
 
-    val sorted = remember(state.torrents, sortKey, sortDesc) {
-        val list = state.torrents.sortedWith(sortKey.comparator)
-        if (sortDesc) list.reversed() else list
-    }
-
     Scaffold(
         floatingActionButton = {
             AnimatedVisibility(
@@ -312,7 +307,7 @@ private fun MobileSections(
         bottomBar = {
             GlassNavigationBar(backdrop, appearance) {
                 MobileSection.entries.forEach { s ->
-                    NavigationBarItem(
+                    ShortNavigationBarItem(
                         selected = section == s,
                         onClick = { onSection(s) },
                         icon = {
@@ -333,8 +328,14 @@ private fun MobileSections(
         },
     ) { padding ->
         val direction = LocalLayoutDirection.current
-        val outer = PaddingValues(start = padding.calculateStartPadding(direction), top = padding.calculateTopPadding(),
-            end = padding.calculateEndPadding(direction))
+        val navigationHeight = padding.calculateBottomPadding()
+        val overlayPadding = if (backdrop == null) 0.dp else navigationHeight
+        val outer = PaddingValues(
+            start = padding.calculateStartPadding(direction),
+            top = padding.calculateTopPadding(),
+            end = padding.calculateEndPadding(direction),
+            bottom = navigationHeight - overlayPadding,
+        )
         val source = if (backdrop == null) Modifier else Modifier.hazeSource(backdrop)
         AnimatedContent(section, Modifier.fillMaxSize().then(source).clipToBounds().padding(outer)
             .consumeWindowInsets(outer).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
@@ -345,7 +346,7 @@ private fun MobileSections(
             when (active) {
                 MobileSection.SEARCH ->
                     SearchScreen(
-                        listBottomPadding = padding.calculateBottomPadding(),
+                        listBottomPadding = overlayPadding,
                         state = state,
                         store = store,
                         onBack = { onSection(MobileSection.TORRENTS) },
@@ -353,39 +354,42 @@ private fun MobileSections(
                     )
                 MobileSection.RSS ->
                     RssScreen(
-                        listBottomPadding = padding.calculateBottomPadding(),
-                        state = state,
-                        store = store,
+                        listBottomPadding = overlayPadding,
                         onBack = { onSection(MobileSection.TORRENTS) },
                         showBack = false,
                     )
                 MobileSection.SETTINGS ->
                     SettingsScreen(
-                        listBottomPadding = padding.calculateBottomPadding(),
+                        listBottomPadding = overlayPadding,
                         state = state,
                         store = store,
                         onBack = { onSection(MobileSection.TORRENTS) },
                         showBack = false,
+                        active = section == MobileSection.SETTINGS,
                     )
                 MobileSection.TORRENTS -> {
                     if (state.torrents.isEmpty()) {
                         EmptyState(
                             title = "暂无种子",
                             subtitle = "通过「添加种子」导入 .torrent 或磁力链接",
-                            modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
+                            modifier = Modifier.padding(bottom = overlayPadding),
                         )
                     } else {
+                        val sorted = remember(state.torrents, sortKey, sortDesc) {
+                            val list = state.torrents.sortedWith(sortKey.comparator)
+                            if (sortDesc) list.asReversed() else list
+                        }
                         LazyVerticalGrid(
                             columns = if (gridMode) GridCells.Adaptive(176.dp) else GridCells.Fixed(1),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = if (gridMode) 12.dp else 0.dp,
                                 end = if (gridMode) 12.dp else 0.dp, top = if (gridMode) 12.dp else 0.dp,
-                                bottom = padding.calculateBottomPadding() + 88.dp),
+                                bottom = overlayPadding + 88.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(if (gridMode) 12.dp else 0.dp),
                         ) {
                             items(sorted, key = { it.hash }) { t ->
-                                val item = Modifier.animateItem(TypeBitMotion.emphasized, null, TypeBitMotion.emphasized)
+                                val item = Modifier.animateItem(TypeBitMotion.emphasized, TypeBitMotion.listPlacement, TypeBitMotion.emphasized)
                                     .then(bounds(t.hash))
                                 val open = { onDetail(t.hash) }
                                 val actions = { actionsFor = t }

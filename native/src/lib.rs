@@ -58,7 +58,8 @@ use jni::sys::{jint, JNI_VERSION_1_6};
 ///   can neither seed nor upload, so the pair must ship together.
 /// * 5 — batched per-torrent peer counts and tracker lists.
 /// * 6 — nativeAddMagnet accepts cached info bytes for checked restoration.
-pub const JNI_ABI: jint = 6;
+/// * 7 — `nativeEngineVersion` and validated generation handles.
+pub const JNI_ABI: jint = 7;
 
 /// Reports the ABI revision above; called once per engine start.
 #[no_mangle]

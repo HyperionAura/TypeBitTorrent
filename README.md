@@ -30,6 +30,8 @@ Choose **Add torrent** to import a `.torrent` file or paste a magnet link. The f
 
 The screenshots show two paused Ubuntu release torrents in running Windows, Android, and WebUI clients.
 
+On Android phones, settings open in a grouped directory. [Settings directory](assets/screenshots/android-settings.png) · [Appearance](assets/screenshots/android-appearance.png)
+
 ## Headless mode
 
 ```bash
@@ -41,7 +43,7 @@ Open `http://127.0.0.1:18881`. The initial username is `admin`. Set `TYPEBIT_PAS
 
 ## Build from source
 
-Use JDK 17 and stable Rust. The Gradle wrapper pins Gradle, and the version catalog pins Kotlin and Compose. Android builds require SDK 37.1, Build Tools 37.0.0, NDK `28.2.13676358`, and the four Rust Android targets used in CI. See the [release procedure](docs/release.md).
+Use JDK 17 and Rust 1.95 or later. The native bridge builds TypeBit 0.1.12 from `native/Cargo.lock`. Android builds require SDK 37.1, Build Tools 37.0.0, NDK `28.2.13676358`, and the four Rust Android targets used in CI. [Release procedure](docs/release.md)
 
 ```powershell
 # Windows desktop

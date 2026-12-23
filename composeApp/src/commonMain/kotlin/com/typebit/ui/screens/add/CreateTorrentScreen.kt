@@ -249,6 +249,7 @@ fun CreateTorrentScreen(
         ) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLargeIncreased,
                 colors =
                     CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -327,6 +328,7 @@ fun CreateTorrentScreen(
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLargeIncreased,
                 colors =
                     CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -384,6 +386,7 @@ fun CreateTorrentScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
                         value = name,
                         onValueChange = { name = it },
                         label = { Text("名称") },
@@ -393,6 +396,7 @@ fun CreateTorrentScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
                         value = announce,
                         onValueChange = { announce = it },
                         label = { Text("主 Tracker（可选）") },
@@ -402,6 +406,7 @@ fun CreateTorrentScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
                         value = extraTrackers,
                         onValueChange = { extraTrackers = it },
                         label = { Text("附加 Tracker（每行一条，写入 announce-list）") },
@@ -411,6 +416,7 @@ fun CreateTorrentScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
                         value = source,
                         onValueChange = { source = it },
                         label = { Text("Source 标记（可选，私有站点交叉做种用）") },
@@ -434,6 +440,7 @@ fun CreateTorrentScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.large,
                         value = comment,
                         onValueChange = { comment = it },
                         label = { Text("注释（可选）") },
@@ -506,6 +513,7 @@ fun CreateTorrentScreen(
             resultInfo?.let { info ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
                     colors =
                         CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

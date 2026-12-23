@@ -286,9 +286,9 @@ dependencies = [
 
 [[package]]
 name = "typebit"
-version = "0.1.11"
+version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78ce0f8165932d253168725df14f52dd18ad6b6016a253febb4bd688121fb615"
+checksum = "5696868967f61656ad308386d83b526aa7b41ca7b6b394b50136312cad7c7b74"
 dependencies = [
  "courierust",
  "nextjson",

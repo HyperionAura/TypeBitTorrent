@@ -69,6 +69,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(20.dp))
             Card(
                 Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLargeIncreased,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 Column(Modifier.padding(16.dp)) {

@@ -65,5 +65,7 @@ class FileTreeTest {
         }
         walk(roots)
         assertEquals(listOf(0, 1, 2), leaves.sorted(), "every leaf must be reachable exactly once")
+        assertEquals(listOf(1, 2), findNodeByKey(roots, "d:d")?.leafIndices)
+        assertEquals(listOf(2), findNodeByKey(roots, "d:d/sub")?.leafIndices)
     }
 }

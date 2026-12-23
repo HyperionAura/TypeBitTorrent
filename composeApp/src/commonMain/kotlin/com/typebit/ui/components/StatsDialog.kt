@@ -1,6 +1,7 @@
 package com.typebit.ui.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -8,10 +9,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -32,25 +34,29 @@ import com.typebit.store.AppState
 import com.typebit.store.AppStore
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatsDialog(state: AppState, store: AppStore, onDismiss: () -> Unit) {
-    val sample = produceState<EngineStatsDto?>(null, store, state.engineRunning) {
+    var showLogs by rememberSaveable { mutableStateOf(false) }
+    val sample = produceState<EngineStatsDto?>(null, store, state.engineRunning, showLogs) {
         value = null
-        while (state.engineRunning) {
+        while (state.engineRunning && !showLogs) {
             value = store.fetchStats()
             delay(1000)
         }
     }.value
-    var showLogs by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("统计") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-                PrimaryTabRow(selectedTabIndex = if (showLogs) 1 else 0) {
-                    Tab(selected = !showLogs, onClick = { showLogs = false }, text = { Text("统计") })
-                    Tab(selected = showLogs, onClick = { showLogs = true }, text = { Text("引擎日志") })
+                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalToggleButton(checked = !showLogs, onCheckedChange = { if (it) showLogs = false }, modifier = Modifier.weight(1f)) {
+                        Text("统计")
+                    }
+                    FilledTonalToggleButton(checked = showLogs, onCheckedChange = { if (it) showLogs = true }, modifier = Modifier.weight(1f)) {
+                        Text("引擎日志")
+                    }
                 }
                 if (showLogs) {
                     LazyColumn {
@@ -85,7 +91,9 @@ fun StatsDialog(state: AppState, store: AppStore, onDismiss: () -> Unit) {
                     StatRow("缓存读取量", Format.bytes(sample.c_read_hits))
                     StatRow("磁盘读取量", Format.bytes(sample.c_read_bytes))
                     StatRow("磁盘读取次数", sample.c_read_ops.toString())
-                    StatRow("总缓冲大小", Format.bytes(sample.c_buf))
+                    StatRow("磁盘缓存缓冲", Format.bytes(sample.c_buf))
+                    StatRow("分块组装缓冲", Format.bytes(sample.c_assembly))
+                    StatRow("分块校验缓冲", Format.bytes(sample.c_verification))
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     SectionTitle("性能统计")
                     StatRow("写缓存使用率", Format.percent(sample.writeCacheUsage))

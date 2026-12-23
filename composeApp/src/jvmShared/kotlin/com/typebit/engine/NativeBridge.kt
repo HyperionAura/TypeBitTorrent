@@ -5,6 +5,8 @@ package com.typebit.engine
 
 actual external fun nativeBridgeAbi(): Int
 
+actual external fun nativeEngineVersion(): String
+
 actual external fun nativeCreateEngine(configJson: String, saveDir: String): Long
 actual external fun nativeDestroyEngine(handle: Long)
 actual external fun nativeParseTorrent(data: ByteArray): String?

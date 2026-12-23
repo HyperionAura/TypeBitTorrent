@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -13,22 +15,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 
-/**
- * Wallpaper backdrop: the bitmap arrives pre-blurred (blurring here would re-blur every
- * frame). [scrimColor] dims it. In Crop mode, [verticalOffsetRatio] aligns the image
- * within the available crop range. A null [bitmap] paints
- * [backgroundColor] — desktop windows are transparent by default.
- */
+@Immutable
+internal data class WallpaperPresentation(
+    val bitmap: ImageBitmap? = null,
+    val dimAmount: Float = 0f,
+    val scrimColor: Color = Color.Black,
+    val backgroundColor: Color = Color.Transparent,
+    val contentScale: ContentScale = ContentScale.Crop,
+    val verticalOffsetRatio: Float = 0f,
+    val loading: Boolean = false,
+)
+
+internal val LocalWallpaperPresentation = compositionLocalOf { WallpaperPresentation() }
+
 @Composable
-fun WallpaperLayer(
-    bitmap: ImageBitmap?,
-    dimAmount: Float,
-    scrimColor: Color = Color.Black,
-    backgroundColor: Color = Color.Transparent,
-    contentScale: ContentScale = ContentScale.Crop,
-    verticalOffsetRatio: Float = 0f,
+internal fun WallpaperLayer(
+    presentation: WallpaperPresentation,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val (bitmap, dimAmount, scrimColor, backgroundColor, contentScale, verticalOffsetRatio) = presentation
     Box(Modifier.fillMaxSize().background(backgroundColor)) {
         if (bitmap != null) {
             Image(
@@ -43,7 +48,7 @@ fun WallpaperLayer(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(scrimColor.copy(alpha = dimAmount.coerceIn(0.0f, 0.85f))),
+                    .background(scrimColor.copy(alpha = dimAmount.coerceIn(0f, 1f))),
             )
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {

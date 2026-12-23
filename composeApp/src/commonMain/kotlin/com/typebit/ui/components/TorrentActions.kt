@@ -1,10 +1,13 @@
 package com.typebit.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
@@ -13,12 +16,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,8 +39,6 @@ import com.typebit.ui.i18n.LocalStrings
 import com.typebit.ui.i18n.TextKey
 import com.typebit.ui.util.Format
 
-/** Per-torrent actions shared by the mobile long-press sheet and desktop right-click menu. */
-
 data class TorrentActions(
     val onRename: () -> Unit,
     val onShare: () -> Unit,
@@ -45,46 +47,32 @@ data class TorrentActions(
 )
 
 @Composable
-fun TorrentActionsList(
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun TorrentActionsList(
     torrent: Torrent,
     actions: TorrentActions,
 ) {
     val strings = LocalStrings.current
-    ListItem(
-        content = { Text(strings[TextKey.ACTION_RENAME]) },
-        leadingContent = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
-        onClick = actions.onRename,
+    val colors = MaterialTheme.colorScheme
+    val paused = torrent.status == TorrentStatus.PAUSED
+    val entries = listOf(
+        Triple(TextKey.ACTION_RENAME, Icons.Default.DriveFileRenameOutline, actions.onRename),
+        Triple(TextKey.ACTION_SHARE_MAGNET, Icons.Default.Share, actions.onShare),
+        Triple(if (paused) TextKey.ACTION_RESUME else TextKey.ACTION_PAUSE,
+            if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, actions.onTogglePause),
+        Triple(TextKey.ACTION_DELETE, Icons.Default.Delete, actions.onDelete),
     )
-    ListItem(
-        content = { Text(strings[TextKey.ACTION_SHARE_MAGNET]) },
-        leadingContent = { Icon(Icons.Default.Share, contentDescription = null) },
-        onClick = actions.onShare,
-    )
-    ListItem(
-        content = {
-            Text(
-                if (torrent.status == TorrentStatus.PAUSED) {
-                    strings[TextKey.ACTION_RESUME]
-                } else {
-                    strings[TextKey.ACTION_PAUSE]
-                },
-            )
-        },
-        leadingContent = {
-            Icon(
-                if (torrent.status == TorrentStatus.PAUSED) Icons.Default.PlayArrow else Icons.Default.Pause,
-                contentDescription = null,
-            )
-        },
-        onClick = actions.onTogglePause,
-    )
-    ListItem(
-        content = { Text(strings[TextKey.ACTION_DELETE], color = MaterialTheme.colorScheme.error) },
-        leadingContent = {
-            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-        },
-        onClick = actions.onDelete,
-    )
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        entries.forEachIndexed { index, (label, icon, onClick) ->
+            val color = if (label == TextKey.ACTION_DELETE) colors.error else colors.onSurface
+            SegmentedListItem(
+                onClick = onClick,
+                shapes = ListItemDefaults.segmentedShapes(index, entries.size),
+                colors = ListItemDefaults.segmentedColors(containerColor = colors.surfaceContainerLow),
+                leadingContent = { Icon(icon, contentDescription = null, tint = color) },
+            ) { Text(strings[label], color = color) }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,11 +83,11 @@ fun TorrentActionsSheet(
     onDismiss: () -> Unit,
 ) {
     val strings = LocalStrings.current
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, shape = MaterialTheme.shapes.extraLargeIncreased) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text(
                 torrent.name,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMediumEmphasized,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
@@ -113,8 +101,7 @@ fun TorrentActionsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
             TorrentActionsList(torrent = torrent, actions = actions)
         }
     }
@@ -136,6 +123,7 @@ fun RenameTorrentDialog(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,
+                shape = MaterialTheme.shapes.large,
                 label = { Text(strings[TextKey.NEW_TORRENT_NAME]) },
                 modifier = Modifier.fillMaxWidth(),
             )

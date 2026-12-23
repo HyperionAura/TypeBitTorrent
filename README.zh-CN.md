@@ -30,6 +30,8 @@ TypeBitTorrent 是一款面向 Windows、Linux 和 Android 的 BitTorrent 客户
 
 截图来自实际运行的 Windows、Android 与 WebUI 客户端，画面中的两个 Ubuntu 发行镜像任务处于暂停状态。
 
+Android 手机的设置按类别分组。[设置目录](assets/screenshots/android-settings.png) · [外观](assets/screenshots/android-appearance.png)
+
 ## 无界面模式
 
 ```bash
@@ -41,7 +43,7 @@ TypeBitTorrent 是一款面向 Windows、Linux 和 Android 的 BitTorrent 客户
 
 ## 从源码构建
 
-使用 JDK 17 和 Rust stable。Gradle 由 Wrapper 固定版本，Kotlin 和 Compose 版本以版本目录为准。Android 构建需要 SDK 37.1、Build Tools 37.0.0、NDK `28.2.13676358`，以及 CI 使用的四个 Rust Android targets。完整步骤见 [发布流程](docs/release.md)。
+使用 JDK 17 和 Rust 1.95 或更新版本。原生桥接按 `native/Cargo.lock` 构建 TypeBit 0.1.12。Android 构建需要 SDK 37.1、Build Tools 37.0.0、NDK `28.2.13676358`，以及 CI 使用的四个 Rust Android targets。[发布流程](docs/release.md)
 
 ```powershell
 # Windows 桌面端

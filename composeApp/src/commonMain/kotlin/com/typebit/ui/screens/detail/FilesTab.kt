@@ -3,25 +3,22 @@
 package com.typebit.ui.screens.detail
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.typebit.model.FileEntry
@@ -38,7 +35,12 @@ import com.typebit.ui.components.findNodeByKey
 
 @Composable
 fun FilesTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier) {
-    if (torrent.files.isEmpty()) {
+    val files = torrent.files
+    val priorities = torrent.filePriorities
+    val hash = torrent.hash
+    val saveDir = torrent.saveDir
+    val complete = torrent.isComplete
+    if (files.isEmpty()) {
         EmptyState(
             title = "暂无文件列表",
             subtitle = if (torrent.metadataReady) "该引擎版本不暴露文件明细" else "磁力链接元数据尚未获取",
@@ -48,16 +50,16 @@ fun FilesTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier) {
     var renamingIndex by remember { mutableStateOf<Int?>(null) }
     var filterText by remember { mutableStateOf("") }
     var previewMsg by remember { mutableStateOf<String?>(null) }
-    val renamingFile = renamingIndex?.let { torrent.files.getOrNull(it) }
+    val renamingFile = renamingIndex?.let(files::getOrNull)
 
     // While downloading, preview plays the staged ".part" file — the engine verifies
     // pieces head-first, so the head of a video is playable early.
     val previewPath: (FileEntry) -> String = { f ->
-        val base = torrent.saveDir.trimEnd('/', '\\') + "/" + f.effectivePath
-        if (torrent.isComplete) base else "$base.part"
+        val base = saveDir.trimEnd('/', '\\') + "/" + f.effectivePath
+        if (complete) base else "$base.part"
     }
     val previewFile: (Int) -> Unit = { i ->
-        val f = torrent.files.getOrNull(i)
+        val f = files.getOrNull(i)
         if (f != null) {
             previewMsg = null
             val opened = playMediaFile(previewPath(f))
@@ -71,39 +73,38 @@ fun FilesTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier) {
             file = renamingFile,
             onDismiss = { renamingIndex = null },
             onConfirm = { name ->
-                store.renameFile(torrent.hash, renamingIndex!!, name)
+                renamingIndex?.let { store.renameFile(hash, it, name) }
                 renamingIndex = null
             },
         )
     }
 
-    val fileTree = remember(torrent.files) {
-        buildFileTree(torrent.files.mapIndexed { i, f -> TreeLeaf(i, f.path, f.length) })
+    val fileTree = remember(files) {
+        buildFileTree(files.mapIndexed { i, f -> TreeLeaf(i, f.path, f.length) })
     }
 
-    val selectedFiles =
-            torrent.files.indices.count { (torrent.filePriorities.getOrNull(it) ?: 1) != 0 }
-
-    val hasVideo = torrent.files.any { isVideoFile(it.effectivePath) }
+    val selectedFiles = remember(files, priorities) {
+        files.indices.count { (priorities.getOrNull(it) ?: 1) != 0 }
+    }
+    val selectionSize = remember(files, priorities, torrent.sizeBytes) { torrent.selectedBytes }
+    val hasVideo = remember(files) { files.any { isVideoFile(it.effectivePath) } }
 
     Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            shape = MaterialTheme.shapes.largeIncreased,
+            color = MaterialTheme.colorScheme.secondaryContainer,
         ) {
             Text(
-                "已选 $selectedFiles / ${torrent.files.size} 文件 · " +
+                "已选 $selectedFiles / ${files.size} 文件 · " +
                         com.typebit.ui.util.Format.targetSizeFull(
-                                torrent.selectedBytes, torrent.sizeBytes
+                                selectionSize, torrent.sizeBytes
                         ),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.titleMediumEmphasized,
             )
         }
-        if (hasVideo && !torrent.isComplete) {
+        if (hasVideo && !complete) {
             Text(
                 "▶ 视频支持边下边播：分块按文件顺序下载，文件头完成后即可播放（ts / avi / rmvb / wmv / mp4 / mkv…）",
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
@@ -122,45 +123,27 @@ fun FilesTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier) {
                 maxLines = 2,
             )
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "路径",
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = filterText,
-                onValueChange = { filterText = it },
-                placeholder = { Text("筛选文件...") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "大小",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(72.dp))
-        }
-        HorizontalDivider()
+        OutlinedTextField(
+            value = filterText,
+            onValueChange = { filterText = it },
+            label = { Text("筛选文件") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        )
         FileTreeView(
             roots = fileTree,
             isSelected = { true },
-            priority = { torrent.filePriorities.getOrElse(it) { 1 }.coerceIn(0, 2) },
+            priority = { priorities.getOrElse(it) { 1 }.coerceIn(0, 2) },
             onToggleLeaf = { _, _ -> },
             onToggleDir = { _, _ -> },
-            onPriorityLeaf = { i, p -> store.setFilePriority(torrent.hash, i, p) },
+            onPriorityLeaf = { i, p -> store.setFilePriority(hash, i, p) },
             onPriorityDir = { dirKey, p ->
                 // One bulk commit per directory: the engine releases the magnet hold and
                 // re-plans the scheduler ONCE instead of once per file.
                 val indices = findNodeByKey(fileTree, dirKey)?.leafIndices ?: emptyList()
                 store.setFilePriorities(
-                    torrent.hash,
+                    hash,
                     indices.associateWith { p },
                 )
             },
@@ -168,8 +151,8 @@ fun FilesTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier) {
             filter = filterText,
             showSelection = false,
             onPreview = previewFile,
-            isVideo = { i -> torrent.files.getOrNull(i)?.let { isMediaFile(it.effectivePath) } == true },
-            modifier = Modifier.weight(1f),
+            isVideo = { i -> files.getOrNull(i)?.let { isMediaFile(it.effectivePath) } == true },
+            modifier = Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
         )
     }
 }
@@ -191,6 +174,7 @@ private fun RenameFileDialog(
                     onValueChange = { text = it },
                     label = { Text("新名称") },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))

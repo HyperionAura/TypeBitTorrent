@@ -116,25 +116,11 @@ The engine + store are platform-agnostic, so a third target was nearly free:
   calls. Nothing is re-implemented per platform, which is why a NAS runs the
   full feature set.
 
-## The JNI handshake (why a stale library is loud, not fatal)
+## The JNI handshake
 
-JNI encodes no type information. If Kotlin declares `nativeMakeTorrent(String)`
-while the loaded library still implements `nativeMakeTorrent(String, String)`,
-the call links and then reads an argument that was never pushed — a SIGSEGV in
-the middle of the JVM, i.e. the app "闪退" with no exception, no log line from
-Kotlin, nothing to catch. It happened here during development (a stale
-`typebit_native.dll`), which is why:
+Kotlin checks the JNI ABI revision and the linked engine version when it first loads the library. The native build embeds the TypeBit version from `native/Cargo.lock`. `scripts/verify-native.ps1` compares the source ABI revisions and checks the JNI exports in the Windows DLL and four Android libraries.
 
-1. `native/src/lib.rs` defines `JNI_ABI`, exposed as `nativeBridgeAbi()`.
-2. `NativeRuntime.EXPECTED_BRIDGE_ABI` must equal it; `NativeTorrentEngine`
-   verifies the pair before the first real call and refuses with a clear
-   message instead of crashing.
-3. `scripts/verify-native.ps1` fails the build if the declared Kotlin
-   `expect fun native*` set is not fully exported by the DLL and by all four
-   Android ABIs, and if the two ABI numbers disagree.
-
-Rule: bump `JNI_ABI` in the same commit as any native signature or JSON
-contract change, and rebuild every shipped library. Revision 5 adds peer and seed counts and the current tracker list to each torrent's snapshot. Revision 6 restores a magnet through its original URI and lets the engine verify the cached info dictionary against the magnet's hash.
+Revision 7 uses generation IDs for engine handles. Each JNI call briefly acquires a shared reference to the current worker. Shutdown detaches that generation, joins the worker, and releases its resources once in-flight calls finish. Rebuild every shipped library when a native signature or JSON contract changes.
 
 
 ## The engine boundary (why it looks like this)

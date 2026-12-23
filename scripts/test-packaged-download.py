@@ -212,6 +212,8 @@ def check(launcher, root):
         assert (files / 'smoke.bin').read_bytes() == payload
         receive_upload(state['listenPort'], info_hash, payload, check_rate)
         stats = api('stats')
+        assert all(isinstance(stats[key], int) and stats[key] >= 0
+                   for key in ('c_buf', 'c_assembly', 'c_verification'))
         assert stats['d_total'] - stats_before['d_total'] >= len(payload)
         assert stats['u_total'] - stats_before['u_total'] >= len(payload)
         assert stats['c_write_bytes'] - stats_before['c_write_bytes'] >= len(payload)
@@ -221,6 +223,14 @@ def check(launcher, root):
         assert logs
         cursor = logs[-1]['seq'] + 1
         assert all(entry['seq'] >= cursor for entry in api(f'logs?after={cursor}'))
+
+        cache_budget = 64 * 1024 * 1024
+        updated_settings = api('settings')
+        updated_settings['bitTorrent']['cacheBytes'] = cache_budget
+        assert api('settings', updated_settings)['ok']
+        wait_state(lambda s: s['engineRunning'] and task(s).get('status') == 'SEEDING' and
+                   api('stats')['c_budget'] == cache_budget)
+        print('Cache budget applied after an in-process engine restart', flush=True)
 
     with running_client(command) as app:
         state = wait_state(lambda s: task(s).get('status') == 'SEEDING')

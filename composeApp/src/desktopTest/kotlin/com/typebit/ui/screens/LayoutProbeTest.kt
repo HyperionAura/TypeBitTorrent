@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
@@ -27,6 +28,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import com.typebit.data.AppSettings
+import com.typebit.ui.i18n.LocalStrings
+import com.typebit.ui.screens.settings.behaviorGroups
 import com.typebit.ui.theme.TypeBitTheme
 import org.junit.Rule
 import org.junit.Test
@@ -135,14 +139,9 @@ class LayoutProbeTest {
     fun probeE_realBehaviorSection() {
         rule.setContent {
             TypeBitTheme(seedArgb = 0xFF0061A4.toInt(), darkTheme = true) {
-                Column(
-                    Modifier.fillMaxSize().background(Color(0xFF000000))
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    com.typebit.ui.screens.settings.BehaviorSection(
-                        settings = com.typebit.data.AppSettings(),
-                        onChange = {},
-                    )
+                val strings = LocalStrings.current
+                LazyColumn(Modifier.fillMaxSize().background(Color(0xFF000000))) {
+                    behaviorGroups(AppSettings(), strings, onChange = {})
                 }
             }
         }
@@ -159,17 +158,14 @@ class LayoutProbeTest {
                             Text("side-nav", Modifier.padding(8.dp), color = Color(0xFFFF00FF))
                         }
                         HorizontalDivider(Modifier.fillMaxHeight())
-                        Column(
+                        val strings = LocalStrings.current
+                        LazyColumn(
                             Modifier.weight(1f).fillMaxHeight()
                                 .background(MaterialTheme.colorScheme.surface)
-                                .verticalScroll(rememberScrollState())
                                 .padding(20.dp),
                         ) {
-                            Text("PROBE-RED", color = Color(0xFFFF0000))
-                            com.typebit.ui.screens.settings.BehaviorSection(
-                                settings = com.typebit.data.AppSettings(),
-                                onChange = {},
-                            )
+                            item { Text("PROBE-RED", color = Color(0xFFFF0000)) }
+                            behaviorGroups(AppSettings(), strings, onChange = {})
                         }
                     }
                 }
@@ -188,17 +184,14 @@ class LayoutProbeTest {
                             Text("side-nav", Modifier.padding(8.dp), color = Color(0xFFFF00FF))
                         }
                         HorizontalDivider(Modifier.width(1.dp).fillMaxHeight())
-                        Column(
+                        val strings = LocalStrings.current
+                        LazyColumn(
                             Modifier.weight(1f).fillMaxHeight()
                                 .background(MaterialTheme.colorScheme.surface)
-                                .verticalScroll(rememberScrollState())
                                 .padding(20.dp),
                         ) {
-                            Text("PROBE-RED", color = Color(0xFFFF0000))
-                            com.typebit.ui.screens.settings.BehaviorSection(
-                                settings = com.typebit.data.AppSettings(),
-                                onChange = {},
-                            )
+                            item { Text("PROBE-RED", color = Color(0xFFFF0000)) }
+                            behaviorGroups(AppSettings(), strings, onChange = {})
                         }
                     }
                 }

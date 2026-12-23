@@ -3,6 +3,8 @@
 The JNI bridge between the TypeBitTorrent Kotlin app and the `typebit`
 Rust engine. The bridge uses the repository's PolyForm Perimeter 1.0.0 license. [Third-party notices](../NOTICE.md)
 
+The bridge uses TypeBit 0.1.12 with `std` and the crate's default SIMD feature. `libp2p` and its Tokio runtime are optional upstream features. The app checks the linked engine version and JNI ABI before calling the library. Build with Rust 1.95 or later.
+
 ## What it does
 
 - Implements `typebit::Host` for TCP, UDP, HTTP(S) and storage. TypeBit enforces rate limits.
@@ -41,5 +43,4 @@ javac -encoding UTF-8 -d tools/smoke-out tools/smoke/SmokeTest.java
 java "-Djava.library.path=native/target/release" -cp tools/smoke-out com.typebit.engine.SmokeTest
 ```
 
-Exercises create → add (torrent + magnet) → start → query → events →
-save/restore → remove against the real engine, with no UI and no Gradle.
+Exercises add, start, query, save, restore and remove against the real engine. It also checks that a handle from a previous engine instance cannot query or destroy the new worker.

@@ -1,6 +1,8 @@
 package com.typebit.ui.screens.detail
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,16 +10,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +45,7 @@ private enum class DetailTab(val label: String) {
 
 /** Tabbed detail: bottom panel on desktop, full-screen page on mobile, with a scrollable
  * tab row driving a pager (swipe or tap to switch tabs). */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TorrentDetailContent(
     torrent: Torrent,
@@ -49,19 +55,30 @@ fun TorrentDetailContent(
     val tabs = DetailTab.entries
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0) { tabs.size }
+    val tabsState = rememberLazyListState()
+    LaunchedEffect(pagerState.settledPage) {
+        val selected = pagerState.settledPage
+        val layout = tabsState.layoutInfo
+        val visible = layout.visibleItemsInfo.any {
+            it.index == selected && it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+        }
+        if (!visible) tabsState.animateScrollToItem(selected)
+    }
 
     Column(modifier.fillMaxSize()) {
-        SecondaryScrollableTabRow(
-            selectedTabIndex = pagerState.currentPage,
-            containerColor = androidx.compose.ui.graphics.Color.Transparent,
-            edgePadding = 4.dp,
+        LazyRow(
+            state = tabsState,
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            tabs.forEachIndexed { i, t ->
-                Tab(
-                    selected = pagerState.currentPage == i,
-                    onClick = { scope.launch { pagerState.animateScrollToPage(i, animationSpec = TypeBitMotion.expressive) } },
-                    text = { Text(t.label) },
-                )
+            itemsIndexed(tabs, key = { _, tab -> tab.name }) { index, tab ->
+                FilledTonalToggleButton(
+                    checked = pagerState.currentPage == index,
+                    onCheckedChange = { selected ->
+                        if (selected) scope.launch { pagerState.animateScrollToPage(index, animationSpec = TypeBitMotion.expressive) }
+                    },
+                ) { Text(tab.label) }
             }
         }
         HorizontalPager(

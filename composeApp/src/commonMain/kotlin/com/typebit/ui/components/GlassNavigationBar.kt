@@ -5,7 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -31,7 +31,7 @@ internal val AppearanceSettings.usesNavigationBackdrop: Boolean
 internal fun GlassNavigationBar(
     backdrop: HazeState?,
     appearance: AppearanceSettings,
-    content: @Composable RowScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val mode = appearance.navigationGlass
     val radius = appearance.navigationBlurDp.coerceIn(0f, 32f).dp
@@ -68,8 +68,9 @@ internal fun GlassNavigationBar(
             WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 16.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        NavigationBar(
-            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(CircleShape).then(glass)
+        ShortNavigationBar(
+            // The bar measures equal-width items within the available maximum width.
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().wrapContentWidth().clip(CircleShape).then(glass)
                 .then(tint).border(1.dp, colors.outlineVariant, CircleShape),
             containerColor = Color.Transparent,
             windowInsets = WindowInsets(0),

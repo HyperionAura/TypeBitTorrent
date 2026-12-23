@@ -45,6 +45,7 @@ fun TrackersTab(torrent: Torrent, store: AppStore, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedTextField(
+                shape = MaterialTheme.shapes.large,
                 value = newUrl,
                 onValueChange = { newUrl = it },
                 label = { Text("添加 Tracker URL") },

@@ -19,6 +19,7 @@ final class NativeBridgeKt {
     }
 
     static native int nativeBridgeAbi();
+    static native String nativeEngineVersion();
     static native long nativeCreateEngine(String configJson, String saveDir);
     static native void nativeDestroyEngine(long handle);
     static native String nativeAddTorrent(long handle, byte[] data, String saveDir, String prioritiesJson);
@@ -53,16 +54,17 @@ final class NativeBridgeKt {
 public class SmokeTest {
 
     public static void main(String[] args) throws Exception {
-        check(NativeBridgeKt.nativeBridgeAbi() == 6, "bridge ABI 6");
+        check(NativeBridgeKt.nativeBridgeAbi() == 7, "bridge ABI 7");
+        String engineVersion = NativeBridgeKt.nativeEngineVersion();
+        check((args.length == 0 ? "0.1.12" : args[0]).equals(engineVersion), "linked TypeBit " + engineVersion);
         new java.io.File("./smoke-data").mkdirs();
         byte[] torrent = makeTorrent();
         java.nio.file.Files.write(java.nio.file.Paths.get("./smoke-torrent.bin"), torrent);
         System.out.println("torrent bytes: " + bytesToHex(torrent));
 
-        long h = NativeBridgeKt.nativeCreateEngine(
-            "{\"listen_port\":6899,\"cache_bytes\":1048576,\"dht_enabled\":false," +
-            "\"max_peers\":20,\"request_pipeline\":16}",
-            "./smoke-data");
+        String config = "{\"listen_port\":0,\"cache_bytes\":1048576,\"dht_enabled\":false," +
+            "\"lsd_enabled\":false,\"use_default_trackers\":false,\"max_peers\":20,\"request_pipeline\":16}";
+        long h = NativeBridgeKt.nativeCreateEngine(config, "./smoke-data");
         check(h != 0, "engine create");
         System.out.println("[1] engine handle = " + h);
 
@@ -151,6 +153,15 @@ public class SmokeTest {
         System.out.println("[20] session config applied");
 
         NativeBridgeKt.nativeDestroyEngine(h);
+        long restarted = NativeBridgeKt.nativeCreateEngine(config, "./smoke-data");
+        try {
+            check(restarted != 0 && restarted != h, "restart returns a new engine generation");
+            check("{\"dht\":0,\"torrents\":[]}".equals(NativeBridgeKt.nativeSnapshot(h)), "stale handle is rejected");
+            NativeBridgeKt.nativeDestroyEngine(h);
+            check(NativeBridgeKt.nativeSnapshot(restarted).contains("\"totals\":"), "stale destroy keeps the restarted engine running");
+        } finally {
+            NativeBridgeKt.nativeDestroyEngine(restarted);
+        }
         System.out.println("SMOKE_OK");
     }
 

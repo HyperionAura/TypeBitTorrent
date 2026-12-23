@@ -1,15 +1,14 @@
 # Settings reference
 
-The settings dialog mirrors qBittorrent's category layout. This page states,
-per option, whether it is **live** (actually drives the engine/bridge),
-**stored** (persisted in the application configuration), or
-**restart** (takes effect at the next engine start).
+On phones, Settings opens a grouped directory. Select a category to open its page. Back returns to the directory and restores its scroll position. Wider windows show the categories and the selected page side by side.
+
+Settings marked **live** take effect while the app runs. **Stored** settings are saved in the application configuration. Settings marked **restart** take effect at the next engine start.
 
 ## 行为 (Behavior)
 
 | Option | Status |
 | --- | --- |
-| 语言 | stored (affects UI labels on next load; app strings are zh-CN) |
+| 语言 | **live** for localized labels in settings and confirmation dialogs |
 | 退出/删除/移除标签确认 | live (dialogs) |
 | 启动最小化 / 最小化到托盘 / 关闭到托盘 | stored (tray is roadmap on desktop) |
 | 通知开关 | stored |
@@ -21,10 +20,10 @@ per option, whether it is **live** (actually drives the engine/bridge),
 | --- | --- |
 | 主题模式（跟随系统 / 亮色 / 暗色 / AMOLED） | **live** (drives the MD3 scheme; AMOLED = pure-black dark surfaces) |
 | 启用壁纸 + 选择/清除壁纸 | **live** (wallpaper fills the window behind a blurred + DIM'd scrim; Android copies the pick to app-private storage) |
-| 模糊半径 / DIM 强度 | **live** (recompose the wallpaper layer; readability scrim guarantees text contrast) |
+| 模糊半径 / 遮罩强度 | **live** after slider release. The theme adjusts the scrim using wallpaper brightness. |
 | 配色方案 | **live**. Android 12+ can use the system dynamic palette. Monet uses the selected seed or wallpaper. Expressive 2021 and 2025 use the corresponding Material Color Utilities specification via MaterialKolor. Platforms without a system palette use the seed. |
 | 导航玻璃 / 模糊半径 | **live** on the compact layout. Solid is the default. AeroGlass adds a tonal gradient over blur, LiquidGlass uses Haze refraction where supported, and Gaussian applies background blur. A radius of 0 dp uses the solid surface. |
-| 壁纸预览 | **live** (renders the exact wallpaper layer + sample surfaces in a dialog) |
+| 壁纸预览 | **live**. Uses the same prepared image, scrim and scaling mode as the app backdrop. |
 
 ## 下载 (Downloads)
 
@@ -114,16 +113,11 @@ Headless deployments (`--headless`) bind `0.0.0.0` by default and can override
 every one of these on the command line; see [nas.md](./nas.md).
 
 ## 高级 (Advanced)
-`diskCacheBytes` and `saveResumeDataIntervalSec` are **live at engine
-start** / for the poll loop respectively. The remaining options (uTP mode,
-socket backlog, tracker retry policy, peer resolution, …) are **stored**
-for qBittorrent familiarity. The engine does not expose setters for
-them.
+The BitTorrent and Advanced pages edit the same `bitTorrent.cacheBytes` value. TypeBit 0.1.12 applies it at engine start to the disk write cache and to a separate shared budget for pieces under assembly or verification. The engine can process one piece larger than the budget to keep a transfer moving. Statistics report disk buffering, piece assembly and verification separately. `saveResumeDataIntervalSec` controls the live resume-save cadence. Other advanced network values are stored.
 
 ## RSS
 
-**Live** — feeds are fetched over HTTP and parsed with the JVM's built-in
-XML parser. `smartEpisodeFilter` and the auto-download reporter are stored.
+The reader refreshes saved subscriptions on entry and displays up to 30 articles per feed. Unavailable feeds stay in the list so they can be retried or removed. RSS and Atom use streaming XML parsing with an 8 MiB response limit. `smartEpisodeFilter` and the auto-download reporter are stored.
 
 ## How to read this
 
