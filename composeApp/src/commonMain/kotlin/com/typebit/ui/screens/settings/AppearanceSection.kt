@@ -92,13 +92,16 @@ fun AppearanceSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
             label = "玻璃效果", options = NavigationGlass.entries, selected = s.navigationGlass,
             onSelect = { update(s.copy(navigationGlass = it)) },
             labelOf = { when (it) {
+                NavigationGlass.SOLID -> "纯色"
                 NavigationGlass.AERO -> "AeroGlass"
                 NavigationGlass.LIQUID -> "LiquidGlass"
                 NavigationGlass.GAUSSIAN -> "高斯模糊"
             } },
         )
-        CommitSlider("导航模糊半径", s.navigationBlurDp, 0f..32f, { "${it.toInt()} dp" }) {
-            update(s.copy(navigationBlurDp = it))
+        if (s.navigationGlass != NavigationGlass.SOLID) {
+            CommitSlider("导航模糊半径", s.navigationBlurDp, 0f..32f, { "${it.toInt()} dp" }) {
+                update(s.copy(navigationBlurDp = it))
+            }
         }
     }
 
@@ -141,8 +144,6 @@ fun AppearanceSection(settings: AppSettings, onChange: (AppSettings) -> Unit) {
                 label = "垂直位置",
                 value = s.wallpaperOffsetY,
                 valueRange = -1f..1f,
-                // The slider maps -1..1 onto the full pan band (±95% of the
-                // window height), so 100% = show the very top of the image.
                 suffix = {
                     val pct = (it * 95).toInt()
                     if (pct > 0) "下移 $pct%" else if (pct < 0) "上移 ${-pct}%" else "居中"

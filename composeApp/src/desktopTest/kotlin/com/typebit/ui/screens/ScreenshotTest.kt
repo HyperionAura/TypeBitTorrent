@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -146,7 +149,7 @@ class ScreenshotTest {
         rule.onNodeWithContentDescription("网格视图").performClick()
         val before = rule.onRoot().captureToImage().toAwtImage()
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithText(item.name).performClick()
+        rule.onNodeWithText(item.name).performTouchInput { click() }
         rule.mainClock.advanceTimeBy(64)
         val during = rule.onRoot().captureToImage().toAwtImage()
         rule.mainClock.autoAdvance = true
@@ -158,6 +161,10 @@ class ScreenshotTest {
         check(!middlePixels.contentEquals(pixels(before)) && !middlePixels.contentEquals(pixels(after))) {
             "The transition must render an intermediate frame between the grid and detail page"
         }
+        rule.onNodeWithText("删除").assertIsDisplayed().performClick()
+        rule.onNodeWithText("删除种子").assertIsDisplayed()
+        rule.onNodeWithText("取消").performClick()
+        rule.onNodeWithText("文件").assertExists()
         rule.onNodeWithContentDescription("返回").performClick()
         rule.onNodeWithContentDescription("列表视图").assertExists()
         rule.onNodeWithText(item.name).assertExists()
@@ -176,9 +183,14 @@ class ScreenshotTest {
         rule.onNodeWithContentDescription("网格视图").performClick()
         rule.onNodeWithText(item.name).performClick()
         rule.onNodeWithText("文件").assertExists()
+        rule.onNodeWithContentDescription("删除所选").performClick()
+        rule.onNodeWithText("删除种子").assertExists()
+        rule.onNodeWithText("取消").performClick()
         rule.onNodeWithContentDescription("列表视图").performClick()
         rule.onNodeWithText("文件").assertExists()
         rule.onNodeWithContentDescription("网格视图").assertExists()
+        rule.onNodeWithContentDescription("关闭详情").performClick()
+        rule.onNodeWithText("文件").assertDoesNotExist()
     }
 
     @Test

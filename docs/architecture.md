@@ -173,7 +173,9 @@ A complete `typebit::Host` in `std`:
 
 ## Motion and glass rendering
 
-The Compose theme shares one Material 3 Expressive `MotionScheme`. `TypeBitMotion` supplies the same spring specifications to route transitions, shared torrent bounds and progress indicators. Compose advances these animations on its frame clock. The compact navigation bar samples the scrolling content through one Haze source. The empty-state shape animates on entry and reuses its drawing path.
+The Compose theme shares one Material 3 Expressive `MotionScheme`. Route changes, torrent card-to-detail transitions, and selection feedback use the scene's frame clock. A torrent's info hash identifies its detail during a transition, so updates to rates or progress don't restart the animation. Solid navigation avoids backdrop capture. The optional glass styles share one Haze source, and wallpaper processing runs off the UI thread. Determinate transfer progress uses a stationary wave and animates only when the measured value changes.
+
+The WebUI uses Material color and shape tokens with browser-composited opacity and transform transitions. It respects `prefers-reduced-motion`, reuses transfer rows by info hash, and schedules the next polling cycle after the previous request batch settles.
 
 ## The Kotlin store
 

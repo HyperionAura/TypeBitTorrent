@@ -6,6 +6,7 @@ package com.typebit.app
 // cleanly (`:composeApp:compileKotlinDesktop`, `:composeApp:compileDebugKotlinAndroid`).
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.fillMaxSize
 import com.typebit.ui.theme.TypeBitMotion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -18,7 +19,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.typebit.data.SettingsRepository
 import com.typebit.data.ThemeMode
 import com.typebit.data.TorrentRepository
@@ -53,6 +60,8 @@ enum class Route {
 
 private const val DEFAULT_SEED = 0xFF0061A4.toInt()
 
+private data class WallpaperSource(val bitmap: ImageBitmap, val brightness: Float, val seed: Int)
+
 @Composable
 fun App() {
         val store = remember { appStore }
@@ -72,12 +81,17 @@ fun App() {
                         ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
 
-        var wallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
+        var wallpaper by remember { mutableStateOf<WallpaperSource?>(null) }
         LaunchedEffect(appearance.wallpaperPath, appearance.wallpaperEnabled) {
                 wallpaper =
                         if (appearance.wallpaperEnabled) {
-                                withContext(Dispatchers.IO) {
+                                val bitmap = withContext(Dispatchers.IO) {
                                         loadWallpaperBitmap(appearance.wallpaperPath)
+                                }
+                                bitmap?.let {
+                                        withContext(Dispatchers.Default) {
+                                                WallpaperSource(it, averageBrightness(it), extractSeedColor(it))
+                                        }
                                 }
                         } else {
                                 null
@@ -86,26 +100,13 @@ fun App() {
 
         var blurredWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
         LaunchedEffect(wallpaper, appearance.wallpaperEnabled, appearance.blurRadiusPx) {
-                if (!appearance.wallpaperEnabled || wallpaper == null) {
-                        blurredWallpaper = null
-                } else {
-                        blurredWallpaper =
-                                withContext(Dispatchers.Default) {
-                                        wallpaper?.let {
-                                                prepareWallpaper(it, appearance.blurRadiusPx)
-                                        }
-                                }
-                }
+                val source = wallpaper
+                blurredWallpaper = if (appearance.wallpaperEnabled && source != null) {
+                        withContext(Dispatchers.Default) { prepareWallpaper(source.bitmap, appearance.blurRadiusPx) }
+                } else null
         }
 
-        val wallpaperBrightness =
-                remember(wallpaper) { wallpaper?.let { averageBrightness(it) } ?: 0.5f }
-
-        val seedArgb =
-                remember(wallpaper, appearance.seedOverride) {
-                        appearance.seedOverride
-                                ?: wallpaper?.let { extractSeedColor(it) } ?: DEFAULT_SEED
-                }
+        val seedArgb = appearance.seedOverride ?: wallpaper?.seed ?: DEFAULT_SEED
 
         LocalizedContent(settings.behavior.language) {
                 TypeBitTheme(
@@ -119,7 +120,7 @@ fun App() {
                         wallpaperDim = appearance.dimAlpha,
                         wallpaperFit = appearance.wallpaperFit,
                         wallpaperOffsetY = appearance.wallpaperOffsetY,
-                        wallpaperBrightness = wallpaperBrightness,
+                        wallpaperBrightness = wallpaper?.brightness ?: 0.5f,
                 ) { AppRoot(store) }
         }
 }
@@ -140,23 +141,26 @@ internal val appStore: AppStore by lazy { createAppStore() }
 @Composable
 internal fun AppRoot(store: AppStore) {
         val state by store.state.collectAsState()
-        var route by remember { mutableStateOf(Route.MAIN) }
+        var route by rememberSaveable { mutableStateOf(Route.MAIN) }
+        val savedState = rememberSaveableStateHolder()
+        val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
 
         val onRoute: (Route) -> Unit = { route = it }
         PlatformBackHandler(enabled = route != Route.MAIN) { route = Route.MAIN }
 
         AnimatedContent(
                 targetState = route,
-                transitionSpec = { TypeBitMotion.containerTransition(targetState != Route.MAIN) },
+                modifier = Modifier.fillMaxSize().clipToBounds(),
+                transitionSpec = { TypeBitMotion.containerTransition(targetState != Route.MAIN, leftToRight) },
                 label = "route",
         ) { r ->
                 when (r) {
                         Route.MAIN ->
-                                MainScreen(
+                                savedState.SaveableStateProvider(Route.MAIN.name) { MainScreen(
                                         state = state,
                                         store = store,
                                         onRoute = onRoute,
-                                )
+                                ) }
                         Route.ADD ->
                                 AddTorrentScreen(
                                         state = state,

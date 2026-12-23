@@ -3,10 +3,8 @@ package com.typebit.ui.screens.main
 import androidx.compose.animation.AnimatedContent
 import com.typebit.ui.theme.TypeBitMotion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,12 +12,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +42,7 @@ import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RemoveCircle
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -54,8 +52,10 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import com.typebit.ui.components.AddTorrentFab
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,18 +64,19 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -84,12 +85,14 @@ import androidx.compose.ui.unit.dp
 import com.typebit.app.Route
 import com.typebit.model.TorrentFilter
 import com.typebit.model.TorrentStatus
+import com.typebit.model.Torrent
 import com.typebit.store.AppState
 import com.typebit.store.AppStore
 import com.typebit.ui.components.EmptyState
 import com.typebit.ui.components.StatsDialog
 import com.typebit.ui.components.TorrentGrid
 import com.typebit.ui.screens.detail.DetailPanel
+import com.typebit.ui.util.Format
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,74 +101,91 @@ fun DesktopMainScreen(
     store: AppStore,
     onRoute: (Route) -> Unit,
 ) {
-    var gridMode by remember { mutableStateOf(false) }
+    var gridMode by rememberSaveable { mutableStateOf(false) }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
     var showStats by remember { mutableStateOf(false) }
+    val transferState = rememberSaveableStateHolder()
 
     var actionsFor by remember { mutableStateOf<com.typebit.model.Torrent?>(null) }
     var renameFor by remember { mutableStateOf<com.typebit.model.Torrent?>(null) }
     var deleteFor by remember { mutableStateOf<com.typebit.model.Torrent?>(null) }
 
-    PermanentNavigationDrawer(
-        drawerContent = {
-            Sidebar(state = state, store = store)
-        },
-        modifier = Modifier.fillMaxHeight(),
-    ) {
-        Column(Modifier.fillMaxSize()) {
+    val selected = state.selectedTorrent
+    val visibleCategory = category?.takeIf { it in state.categories }
+    val filtered = remember(state.torrents, state.filter, state.searchQuery, visibleCategory) {
+        state.filteredTorrents.filter { visibleCategory == null || it.category.ifBlank { UNCATEGORIZED } == visibleCategory }
+    }
+    val requestDelete: (Torrent) -> Unit = { torrent ->
+        if (state.settings.behavior.confirmOnDelete) deleteFor = torrent
+        else store.remove(torrent.hash)
+    }
+
+    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Sidebar(state, store, visibleCategory) { category = it }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
             AppTopBar(
                 state = state,
                 store = store,
                 onRoute = onRoute,
+                category = visibleCategory,
+                visibleCount = filtered.size,
                 gridMode = gridMode,
                 onToggleGrid = { gridMode = !gridMode },
                 onStats = { showStats = true },
+                onDelete = { selected?.let(requestDelete) },
             )
 
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 AnimatedContent(
-                    targetState = state.torrents.isEmpty() to gridMode,
-                    transitionSpec = { TypeBitMotion.containerTransition(targetState.second) },
+                    targetState = when {
+                        filtered.isEmpty() -> TransferView.EMPTY
+                        gridMode -> TransferView.GRID
+                        else -> TransferView.LIST
+                    },
+                    transitionSpec = { TypeBitMotion.fade() },
                     label = "mainContent",
                     modifier = Modifier.fillMaxSize(),
-                ) { (empty, grid) ->
-                    if (empty) {
-                        EmptyState(
-                            title = "暂无种子",
-                            subtitle = "通过「添加种子」导入 .torrent 文件或磁力链接",
+                ) { view ->
+                    when (view) {
+                        TransferView.EMPTY -> EmptyState(
+                            title = if (state.torrents.isEmpty()) "暂无种子" else "没有匹配的种子",
+                            subtitle = if (state.torrents.isEmpty()) "支持 .torrent 文件和磁力链接"
+                                else "试试其他筛选条件或搜索词",
                         )
-                    } else if (grid) {
-                        TorrentGrid(
-                            torrents = state.filteredTorrents,
+                        TransferView.GRID -> transferState.SaveableStateProvider(view.name) { TorrentGrid(
+                            torrents = filtered,
                             onSelect = store::select,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        TorrentTable(
-                            torrents = state.filteredTorrents,
+                            modifier = Modifier.fillMaxSize(),
+                            selectedHash = state.selectedHash,
+                            onActions = { actionsFor = it },
+                        ) }
+                        TransferView.LIST -> transferState.SaveableStateProvider(view.name) { TorrentTable(
+                            torrents = filtered,
                             selectedHash = state.selectedHash,
                             onSelect = store::select,
                             onActions = { actionsFor = it },
-                        )
+                        ) }
                     }
                 }
-                AddTorrentFab({ onRoute(Route.ADD) }, Modifier.align(Alignment.BottomEnd).padding(24.dp))
+                AddTorrentFab({ onRoute(Route.ADD) }, Modifier.align(Alignment.BottomEnd).padding(16.dp))
             }
             AnimatedContent(
-                targetState = state.selectedTorrent,
-                contentKey = { it?.hash },
-                transitionSpec = { TypeBitMotion.containerTransition(targetState != null) },
+                targetState = selected?.hash,
+                transitionSpec = { TypeBitMotion.panel() },
                 label = "selectedTorrent",
                 modifier = Modifier.fillMaxWidth(),
-            ) { torrent ->
-                torrent?.let { t ->
+            ) { hash ->
+                val live = state.torrents.firstOrNull { it.hash == hash }
+                val initial = remember(hash) { live }
+                (live ?: initial)?.let { t ->
                     Card(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
                     ) {
-                        DetailPanel(torrent = t, store = store)
+                        DetailPanel(torrent = t, store = store, onClose = { store.select(null) })
                     }
                 }
             }
@@ -201,7 +221,7 @@ fun DesktopMainScreen(
                             },
                             onDelete = {
                                 actionsFor = null
-                                deleteFor = t
+                                requestDelete(t)
                             },
                     ),
             onDismiss = { actionsFor = null },
@@ -231,33 +251,47 @@ fun DesktopMainScreen(
     }
 }
 
+private enum class TransferView { EMPTY, GRID, LIST }
+
+private const val UNCATEGORIZED = "未分类"
+
 @Composable
-private fun Sidebar(state: AppState, store: AppStore) {
+private fun Sidebar(
+    state: AppState,
+    store: AppStore,
+    category: String?,
+    onCategory: (String?) -> Unit,
+) {
+    val filterCounts = remember(state.torrents) {
+        TorrentFilter.entries.associateWith { filter -> state.torrents.count { it.matchesFilter(filter) } }
+    }
+    val categoryCounts = remember(state.torrents) { state.torrents.groupingBy { it.category.ifBlank { UNCATEGORIZED } }.eachCount() }
     Column(
-        Modifier.fillMaxHeight().width(240.dp)
+        Modifier.fillMaxHeight().width(212.dp)
+            .clip(MaterialTheme.shapes.extraLargeIncreased)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(12.dp),
+            .padding(10.dp),
     ) {
         // Brand header on an OPAQUE surface so it keeps contrast on any wallpaper.
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .clip(MaterialTheme.shapes.extraLarge)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 10.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Default.Download,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -267,63 +301,58 @@ private fun Sidebar(state: AppState, store: AppStore) {
                     "TypeBitTorrent",
                     style = MaterialTheme.typography.titleMediumEmphasized,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "BitTorrent 客户端",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        // Filters + categories share ONE scroll region so the 13 entries never push the
-        // status card or the categories off a short window.
         Column(
             Modifier
                 .weight(1f)
+                .padding(top = 10.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
             GroupLabel("筛选")
             TorrentFilter.entries.forEach { filter ->
-                val count = state.torrents.count { it.matchesFilter(filter) }
                 NavigationDrawerItem(
-                    label = { Text("${filter.labelRes}") },
+                    label = { Text(filter.labelRes, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = state.filter == filter,
                     onClick = { store.setFilter(filter) },
                     icon = { Icon(filterIcon(filter), contentDescription = null) },
-                    badge = { CountBadge(count) },
+                    badge = { CountBadge(filterCounts.getValue(filter)) },
                     colors = NavigationDrawerItemDefaults.colors(
                         selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                         selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(vertical = 1.dp),
                 )
             }
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             GroupLabel("分类")
+            NavigationDrawerItem(
+                label = { Text("全部分类") }, selected = category == null, onClick = { onCategory(null) },
+                icon = { Icon(Icons.Default.AllInbox, contentDescription = null) },
+            )
             state.categories.forEach { cat ->
-                val count = if (cat == "未分类") {
-                    state.torrents.count { it.category.isBlank() || it.category == "未分类" }
-                } else {
-                    state.torrents.count { it.category == cat }
-                }
                 NavigationDrawerItem(
-                    label = { Text(cat) },
-                    selected = false,
-                    onClick = {
-                        store.setSearch(if (cat == "未分类") "" else "分类:$cat")
-                    },
+                    label = { Text(cat, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    selected = category == cat,
+                    onClick = { onCategory(cat) },
                     icon = { Icon(Icons.Default.Folder, contentDescription = null) },
-                    badge = { CountBadge(count) },
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    badge = { CountBadge(categoryCounts[cat] ?: 0) },
+                    modifier = Modifier.padding(vertical = 1.dp),
                 )
             }
         }
@@ -399,42 +428,61 @@ private fun filterIcon(f: TorrentFilter): ImageVector = when (f) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun AppTopBar(
     state: AppState,
     store: AppStore,
     onRoute: (Route) -> Unit,
+    category: String?,
+    visibleCount: Int,
     gridMode: Boolean,
     onToggleGrid: () -> Unit,
     onStats: () -> Unit,
+    onDelete: () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        state.filter.labelRes,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        "传输任务",
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
                         maxLines = 1,
                     )
                     Text(
-                        "${state.filteredTorrents.size} 个种子",
+                        listOfNotNull(state.filter.labelRes, category, "$visibleCount 个种子").joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colors.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.width(20.dp))
+                IconButton(onClick = { onRoute(Route.SEARCH) }) {
+                    Icon(Icons.Default.Search, contentDescription = "搜索种子")
+                }
+                IconButton(onClick = { onRoute(Route.RSS) }) {
+                    Icon(Icons.Default.RssFeed, contentDescription = "RSS")
+                }
+                IconButton(onClick = onStats) {
+                    Icon(Icons.Default.BarChart, contentDescription = "统计")
+                }
+                IconButton(onClick = { onRoute(Route.SETTINGS) }) {
+                    Icon(Icons.Default.Settings, contentDescription = "设置")
+                }
+                FilledTonalIconButton(onClick = { onRoute(Route.CREATE) }) {
+                    Icon(Icons.Default.Build, contentDescription = "制作种子")
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
-                    value = query,
-                    onValueChange = {
-                        query = it
-                        store.setSearch(it)
-                    },
+                    value = state.searchQuery,
+                    onValueChange = store::setSearch,
                     placeholder = { Text("搜索名称或哈希…") },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -442,58 +490,42 @@ private fun AppTopBar(
                     singleLine = true,
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedBorderColor = Color.Transparent,
+                        focusedContainerColor = colors.surfaceContainerHigh,
+                        unfocusedContainerColor = colors.surfaceContainerHigh,
                         unfocusedBorderColor = Color.Transparent,
                     ),
-                    modifier = Modifier.weight(1f).widthIn(min = 180.dp),
+                    trailingIcon = if (state.searchQuery.isEmpty()) null else {{
+                        IconButton(onClick = { store.setSearch("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "清空搜索")
+                        }
+                    }},
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(12.dp))
-                FilledTonalIconButton(onClick = {
-                    // Resume must also lift PAUSED (a filter excluding it made pause-all unrecoverable);
-                    // start() is idempotent, so only already-seeding torrents are skipped.
-                    state.torrents.filter { it.status != TorrentStatus.SEEDING }
-                        .forEach { store.start(it.hash) }
-                }) {
+                FilledTonalIconButton(
+                    enabled = state.torrents.isNotEmpty(),
+                    onClick = { state.torrents.filter { it.status != TorrentStatus.SEEDING }.forEach { store.start(it.hash) } },
+                ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = "全部开始")
                 }
-            FilledTonalIconButton(onClick = {
-                state.torrents.forEach { store.pause(it.hash) }
-            }) {
-                Icon(Icons.Default.Pause, contentDescription = "全部暂停")
-            }
-            // Local-data verification: the engine starts every session with an empty bitfield,
-            // so files it did not download itself must be hashed once before they can seed.
-            FilledTonalIconButton(onClick = {
-                state.selectedHash?.let { store.recheck(it) }
-            }) {
-                Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = "校验本地数据（做种）")
-            }
-            FilledTonalIconButton(onClick = {
-                state.selectedHash?.let { store.remove(it) }
-            }) {
-                Icon(Icons.Default.Delete, contentDescription = "删除所选")
-            }
-            IconButton(onClick = { onRoute(Route.SEARCH) }) {
-                Icon(Icons.Default.Search, contentDescription = "搜索")
-            }
-            IconButton(onClick = onStats) {
-                Icon(Icons.Default.BarChart, contentDescription = "统计")
-            }
-            IconButton(onClick = { onRoute(Route.SETTINGS) }) {
-                Icon(Icons.Default.Settings, contentDescription = "设置")
-            }
-            IconButton(onClick = onToggleGrid) {
-                Icon(
-                    if (gridMode) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                    contentDescription = if (gridMode) "列表视图" else "网格视图",
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            FilledTonalIconButton(onClick = { onRoute(Route.CREATE) }) {
-                Icon(Icons.Default.Build, contentDescription = "制作种子")
-            }
+                FilledTonalIconButton(enabled = state.torrents.isNotEmpty(), onClick = {
+                    state.torrents.forEach { store.pause(it.hash) }
+                }) {
+                    Icon(Icons.Default.Pause, contentDescription = "全部暂停")
+                }
+                FilledTonalIconButton(enabled = state.selectedHash != null, onClick = {
+                    state.selectedHash?.let { store.recheck(it) }
+                }) {
+                    Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = "校验本地数据（做种）")
+                }
+                IconButton(enabled = state.selectedHash != null, onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "删除所选")
+                }
+                FilledTonalIconToggleButton(checked = gridMode, onCheckedChange = { onToggleGrid() }) {
+                    Icon(
+                        if (gridMode) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
+                        contentDescription = if (gridMode) "列表视图" else "网格视图",
+                    )
+                }
             }
         }
     }
@@ -501,11 +533,11 @@ private fun AppTopBar(
 
 @Composable
 private fun StatusBar(state: AppState, store: AppStore) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -520,18 +552,14 @@ private fun StatusBar(state: AppState, store: AppStore) {
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
+            Spacer(Modifier.weight(1f))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("DHT ${state.dhtNodes} 节点", style = MaterialTheme.typography.labelMedium)
-                if (state.extIp.isNotEmpty()) {
-                    Text(
-                        "外网 ${state.extIp}${if (state.extPort != 0) ":${state.extPort}" else ""}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                }
+                Text("↓ ${Format.speed(state.globalDownRate)}", style = MaterialTheme.typography.labelMedium)
+                Text("↑ ${Format.speed(state.globalUpRate)}", style = MaterialTheme.typography.labelMedium)
                 if (state.antiLeechCount > 0 && state.settings.bitTorrent.antiLeechEnabled) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -548,16 +576,11 @@ private fun StatusBar(state: AppState, store: AppStore) {
                         )
                     }
                 }
-                if (state.lastError != null) {
-                    Text(
-                        state.lastError.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    IconButton(onClick = store::clearError, modifier = Modifier.size(18.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭", modifier = Modifier.size(14.dp))
-                    }
-                }
+            }
+            state.lastError?.let { error ->
+                Text(error, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+                IconButton(onClick = store::clearError) { Icon(Icons.Default.Close, contentDescription = "关闭") }
             }
         }
     }

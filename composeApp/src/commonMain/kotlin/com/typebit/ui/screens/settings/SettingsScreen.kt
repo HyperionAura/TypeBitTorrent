@@ -6,16 +6,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,21 +39,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.typebit.app.Route
-import com.typebit.platform.Platform
 import com.typebit.store.AppState
 import com.typebit.store.AppStore
 import com.typebit.ui.i18n.LocalStrings
@@ -81,10 +84,10 @@ fun SettingsScreen(
     listBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val strings = LocalStrings.current
-    var category by remember { mutableIntStateOf(0) }
+    var category by rememberSaveable { mutableIntStateOf(0) }
     val categories = SettingsCategory.entries
-    val settings = state.settings
     val onChange: (com.typebit.data.AppSettings) -> Unit = store::updateSettings
+    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
 
     Scaffold(
         topBar = {
@@ -92,8 +95,7 @@ fun SettingsScreen(
                 title = {
                     Text(
                         strings[TextKey.SETTINGS],
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
                     )
                 },
                 navigationIcon = {
@@ -107,18 +109,22 @@ fun SettingsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ),
             )
         },
     ) { padding ->
-        if (Platform.isDesktop) {
-            Row(Modifier.fillMaxSize().padding(padding)) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        if (maxWidth >= 680.dp) {
+            Row(Modifier.fillMaxSize().padding(12.dp)) {
                 Column(
                     Modifier
-                        .width(256.dp)
+                        .width(212.dp)
                         .fillMaxHeight()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .clip(MaterialTheme.shapes.extraLargeIncreased)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp),
                 ) {
                     Text(
                         strings[TextKey.CATEGORIES],
@@ -142,49 +148,40 @@ fun SettingsScreen(
                         )
                     }
                 }
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .verticalScroll(rememberScrollState())
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    AnimatedContent(
-                        targetState = categories[category],
-                        transitionSpec = { TypeBitMotion.containerTransition(targetState.ordinal > initialState.ordinal) },
-                        label = "settingsCategory",
-                    ) { cat ->
-                        Column {
-                            CategoryContent(cat, settings, onChange, state, store)
-                        }
-                    }
-                    Spacer(Modifier.height(24.dp))
-                    Spacer(Modifier.height(listBottomPadding))
-                }
+                SettingsCategoryPane(categories[category], state, store, onChange, leftToRight, listBottomPadding,
+                    Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp))
             }
         } else {
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            Column(Modifier.fillMaxSize()) {
                 MobileCategoryBar(categories, category) { category = it }
-                SettingsScaffold {
-                    AnimatedContent(
-                        targetState = categories[category],
-                        transitionSpec = { TypeBitMotion.containerTransition(targetState.ordinal > initialState.ordinal) },
-                        label = "settingsCategoryMobile",
-                    ) { cat ->
-                        Column {
-                            CategoryContent(cat, settings, onChange, state, store)
-                        }
-                    }
-                    Spacer(Modifier.height(listBottomPadding))
-                }
+                SettingsCategoryPane(categories[category], state, store, onChange, leftToRight, listBottomPadding,
+                    Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryPane(
+    selected: SettingsCategory,
+    state: AppState,
+    store: AppStore,
+    onChange: (com.typebit.data.AppSettings) -> Unit,
+    leftToRight: Boolean,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
+) {
+    AnimatedContent(
+        targetState = selected,
+        modifier = modifier.clipToBounds(),
+        transitionSpec = { TypeBitMotion.containerTransition(targetState.ordinal > initialState.ordinal, leftToRight) },
+        label = "settingsCategory",
+    ) { category ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 900.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp + bottomPadding)) {
+                CategoryContent(category, state.settings, onChange, state, store)
             }
         }
     }

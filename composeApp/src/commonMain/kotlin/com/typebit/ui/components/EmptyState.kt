@@ -1,16 +1,14 @@
 package com.typebit.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.drawWithCache
@@ -31,7 +28,6 @@ import androidx.graphics.shapes.Morph
 import com.typebit.ui.theme.TypeBitMotion
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.typebit.ui.theme.TypeBitThemeColors
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -59,7 +55,7 @@ fun EmptyState(
             Modifier
                 .size(96.dp)
                 .graphicsLayer {
-                    scaleX = 0.7f + 0.3f * progress.value
+                    scaleX = 0.88f + 0.12f * progress.value
                     scaleY = scaleX
                 }
                 .drawWithCache {
@@ -73,23 +69,15 @@ fun EmptyState(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Default.Download,
+                Icons.Rounded.Download,
                 contentDescription = null,
                 modifier = Modifier.size(44.dp),
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(18.dp)
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(TypeBitThemeColors.status.download),
-            )
         }
         Text(
             title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 20.dp),

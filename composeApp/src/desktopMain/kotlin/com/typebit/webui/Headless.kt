@@ -41,17 +41,20 @@ object Headless {
             store.updateSettings(settings.copy(webUi = webUi))
         }
 
-        val server =
+        var pending: WebUiServer? = null
+        val server = try {
             WebUiServer(
                 store = store,
                 settings = { store.state.value.settings.webUi },
                 bindAddress = opts.bind,
                 port = opts.port ?: webUi.port,
                 frameAncestors = opts.frameAncestors,
-            )
-        try {
-            server.start()
-        } catch (t: Throwable) {
+            ).also {
+                pending = it
+                it.start()
+            }
+        } catch (t: Exception) {
+            pending?.stop()
             System.err.println("无法监听 ${opts.bind}:${opts.port ?: webUi.port} — ${t.message}")
             store.stopBlocking()
             return 2

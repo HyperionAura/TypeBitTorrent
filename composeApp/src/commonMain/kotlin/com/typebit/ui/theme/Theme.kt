@@ -3,6 +3,7 @@ package com.typebit.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -22,12 +23,12 @@ import com.typebit.ui.wallpaper.WallpaperLayer
  * stay recognizable in both light and dark, on any wallpaper. */
 @Immutable
 object StatusColors {
-    val Download = Color(0xFF1E88E5)
-    val Seed = Color(0xFF43A047)
-    val Pause = Color(0xFFFFB300)
-    val Error = Color(0xFFE53935)
-    val Idle = Color(0xFF9E9E9E)
-    val Metadata = Color(0xFF8E24AA)
+    val Download = Color(0xFF005FA6)
+    val Seed = Color(0xFF256B42)
+    val Pause = Color(0xFF795700)
+    val Error = Color(0xFFB3261E)
+    val Idle = Color(0xFF505761)
+    val Metadata = Color(0xFF753B98)
 }
 
 @Immutable
@@ -47,6 +48,8 @@ object TypeBitThemeColors {
     val colorScheme: ColorScheme @Composable get() = MaterialTheme.colorScheme
 }
 
+private val ExpressiveShapes = Shapes()
+
 /** Theme entry point: Monet [ColorScheme] from a seed ARGB via the HCT/CAM16 engine, the
  * optional wallpaper over a scrim (white in light mode, black in dark/AMOLED) and
  * pure-black dark surfaces when AMOLED. */
@@ -56,7 +59,7 @@ fun TypeBitTheme(
     darkTheme: Boolean,
     amoled: Boolean = false,
     fontChoice: FontChoice = FontChoice.DEFAULT,
-    paletteMode: PaletteMode = PaletteMode.MONET,
+    paletteMode: PaletteMode = PaletteMode.EXPRESSIVE_2025,
     /** Pre-blurred wallpaper bitmap. */
     wallpaper: ImageBitmap? = null,
     wallpaperEnabled: Boolean = false,
@@ -78,15 +81,16 @@ fun TypeBitTheme(
         specVersion = if (paletteMode == PaletteMode.EXPRESSIVE_2025) ColorSpec.SpecVersion.SPEC_2025
             else ColorSpec.SpecVersion.SPEC_2021,
     )
-    val colorScheme = remember(palette, darkTheme, amoled, wallpaperEnabled) {
+    val showWallpaper = wallpaperEnabled && wallpaper != null
+    val colorScheme = remember(palette, darkTheme, amoled, showWallpaper) {
         val base = if (system != null && amoled && darkTheme) palette.copy(
             background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black,
         ) else palette
-        if (wallpaperEnabled) base.withTranslucentSurfaces() else base
+        if (showWallpaper) base.withTranslucentSurfaces() else base
     }
 
-    val effectiveDim = remember(wallpaperEnabled, wallpaperDim, wallpaperBrightness, darkTheme) {
-        if (!wallpaperEnabled) {
+    val effectiveDim = remember(showWallpaper, wallpaperDim, wallpaperBrightness, darkTheme) {
+        if (!showWallpaper) {
             wallpaperDim.coerceIn(0f, 0.85f)
         } else {
             val base = wallpaperDim.coerceIn(0f, 0.85f)
@@ -104,18 +108,19 @@ fun TypeBitTheme(
             download = Color(0xFF64B5F6),
             seed = Color(0xFF81C784),
             pause = Color(0xFFFFCA28),
-            error = Color(0xFFEF5350),
+            error = colorScheme.error,
             idle = Color(0xFFBDBDBD),
             metadata = Color(0xFFCE93D8),
         )
     } else {
-        StatusColorSet()
+        StatusColorSet(error = colorScheme.error)
     }
 
     CompositionLocalProvider(LocalStatusColors provides status) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = TypeBitMotion.scheme,
+            shapes = ExpressiveShapes,
             typography = typebitTypography(fontChoice),
         ) {
             WallpaperLayer(

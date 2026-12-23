@@ -30,10 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Build
@@ -52,6 +50,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -65,6 +64,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.typebit.ui.components.GlassNavigationBar
+import com.typebit.ui.components.GridTorrentCard
+import com.typebit.ui.components.usesNavigationBackdrop
 import com.typebit.ui.components.AddTorrentFab
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -80,8 +81,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.typebit.app.Route
@@ -103,7 +105,6 @@ import com.typebit.ui.components.TorrentProgressBar
 import com.typebit.ui.screens.rss.RssScreen
 import com.typebit.ui.screens.search.SearchScreen
 import com.typebit.ui.screens.settings.SettingsScreen
-import com.typebit.ui.theme.TypeBitThemeColors
 import com.typebit.ui.util.Format
 
 private enum class MobileSort(val label: String) {
@@ -141,6 +142,10 @@ fun MobileMainScreen(
 ) {
     var detailHash by rememberSaveable { mutableStateOf<String?>(null) }
     var section by rememberSaveable { mutableStateOf(MobileSection.TORRENTS) }
+    var deleteFor by remember { mutableStateOf<Torrent?>(null) }
+    val requestDelete: (Torrent) -> Unit = { torrent ->
+        if (state.settings.behavior.confirmOnDelete) deleteFor = torrent else store.remove(torrent.hash)
+    }
 
     // Back closes an open detail page (one level up) instead of leaving the app; this
     // handler wins over the route-level one. On a section, back returns to Torrents.
@@ -154,27 +159,41 @@ fun MobileMainScreen(
         if (state.engineRunning && selected == null) detailHash = null
     }
     val savedState = rememberSaveableStateHolder()
+    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
     SharedTransitionLayout {
         AnimatedContent(
             targetState = selected?.hash,
-            transitionSpec = { TypeBitMotion.containerTransition(targetState != null) },
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            transitionSpec = { TypeBitMotion.containerTransition(targetState != null, leftToRight) },
             label = "torrentDetail",
         ) { hash ->
             val page = this
             val bounds: @Composable (String) -> Modifier = { id ->
                 Modifier.sharedBounds(rememberSharedContentState(id), page,
-                    boundsTransform = { _, _ -> TypeBitMotion.scheme.defaultSpatialSpec() })
+                    boundsTransform = { _, _ -> TypeBitMotion.sharedBounds })
             }
             if (hash == null) {
                 savedState.SaveableStateProvider("home") {
-                    MobileSections(state, store, onRoute, section, { section = it }, { detailHash = it }, bounds)
+                    MobileSections(state, store, onRoute, section, { section = it }, { detailHash = it }, requestDelete, bounds)
                 }
             } else {
-                state.torrents.firstOrNull { it.hash == hash }?.let { torrent ->
-                    TorrentDetailPage(torrent, store, { detailHash = null }, bounds(hash))
+                val live = state.torrents.firstOrNull { it.hash == hash }
+                val initial = remember(hash) { live }
+                (live ?: initial)?.let { torrent ->
+                    TorrentDetailPage(torrent, store, { detailHash = null }, { requestDelete(torrent) }, bounds(hash))
                 }
             }
         }
+    }
+    deleteFor?.let { torrent ->
+        DeleteTorrentDialog(
+            torrent = torrent,
+            onConfirm = {
+                store.remove(torrent.hash)
+                deleteFor = null
+            },
+            onDismiss = { deleteFor = null },
+        )
     }
 }
 
@@ -187,10 +206,13 @@ private fun MobileSections(
     section: MobileSection,
     onSection: (MobileSection) -> Unit,
     onDetail: (String) -> Unit,
+    onDelete: (Torrent) -> Unit,
     bounds: @Composable (String) -> Modifier,
 ) {
     var gridMode by rememberSaveable { mutableStateOf(false) }
-    val backdrop = rememberHazeState()
+    val appearance = state.settings.appearance
+    val backdrop = if (appearance.usesNavigationBackdrop) rememberHazeState() else null
+    val sectionState = rememberSaveableStateHolder()
     var showStats by remember { mutableStateOf(false) }
 
     var sortKey by rememberSaveable { mutableStateOf(MobileSort.NAME) }
@@ -198,7 +220,6 @@ private fun MobileSections(
 
     var actionsFor by remember { mutableStateOf<Torrent?>(null) }
     var renameFor by remember { mutableStateOf<Torrent?>(null) }
-    var deleteFor by remember { mutableStateOf<Torrent?>(null) }
 
     val sorted = remember(state.torrents, sortKey, sortDesc) {
         val list = state.torrents.sortedWith(sortKey.comparator)
@@ -223,7 +244,7 @@ private fun MobileSections(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "TypeBitTorrent",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLargeEmphasized,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -284,12 +305,12 @@ private fun MobileSections(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             )
             }
         },
         bottomBar = {
-            GlassNavigationBar(backdrop, state.settings.appearance) {
+            GlassNavigationBar(backdrop, appearance) {
                 MobileSection.entries.forEach { s ->
                     NavigationBarItem(
                         selected = section == s,
@@ -314,11 +335,13 @@ private fun MobileSections(
         val direction = LocalLayoutDirection.current
         val outer = PaddingValues(start = padding.calculateStartPadding(direction), top = padding.calculateTopPadding(),
             end = padding.calculateEndPadding(direction))
-        AnimatedContent(section, Modifier.fillMaxSize().hazeSource(backdrop).padding(outer)
+        val source = if (backdrop == null) Modifier else Modifier.hazeSource(backdrop)
+        AnimatedContent(section, Modifier.fillMaxSize().then(source).clipToBounds().padding(outer)
             .consumeWindowInsets(outer).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-            transitionSpec = { TypeBitMotion.containerTransition(targetState.ordinal > initialState.ordinal) },
+            transitionSpec = { TypeBitMotion.containerTransition(targetState.ordinal > initialState.ordinal, direction == LayoutDirection.Ltr) },
             label = "mobileSection",
         ) { active ->
+            sectionState.SaveableStateProvider(active.name) {
             when (active) {
                 MobileSection.SEARCH ->
                     SearchScreen(
@@ -362,16 +385,17 @@ private fun MobileSections(
                             verticalArrangement = Arrangement.spacedBy(if (gridMode) 12.dp else 0.dp),
                         ) {
                             items(sorted, key = { it.hash }) { t ->
-                                val item = Modifier.animateItem(TypeBitMotion.emphasized,
-                                    TypeBitMotion.scheme.defaultSpatialSpec(), TypeBitMotion.emphasized).then(bounds(t.hash))
+                                val item = Modifier.animateItem(TypeBitMotion.emphasized, null, TypeBitMotion.emphasized)
+                                    .then(bounds(t.hash))
                                 val open = { onDetail(t.hash) }
                                 val actions = { actionsFor = t }
-                                if (gridMode) GridTorrentCard(t, item, open, actions)
+                                if (gridMode) GridTorrentCard(t, open, item, onLongPress = actions)
                                 else TorrentCard(t, item, open, actions)
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -396,7 +420,7 @@ private fun MobileSections(
                             },
                             onDelete = {
                                 actionsFor = null
-                                deleteFor = t
+                                onDelete(t)
                             },
                     ),
             onDismiss = { actionsFor = null },
@@ -414,17 +438,6 @@ private fun MobileSections(
         )
     }
 
-    deleteFor?.let { t ->
-        DeleteTorrentDialog(
-            torrent = t,
-            onConfirm = {
-                store.remove(t.hash)
-                deleteFor = null
-            },
-            onDismiss = { deleteFor = null },
-        )
-    }
-
     if (showStats) {
         StatsDialog(state, store) { showStats = false }
     }
@@ -438,11 +451,14 @@ private fun TorrentCard(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
+    val shape = MaterialTheme.shapes.largeIncreased
     Card(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongPress),
+        shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(12.dp)) {
@@ -478,97 +494,24 @@ private fun TorrentCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun GridTorrentCard(
-    torrent: Torrent,
-    modifier: Modifier,
-    onClick: () -> Unit,
-    onLongPress: () -> Unit,
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.AutoMirrored.Filled.InsertDriveFile,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .padding(4.dp),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                torrent.name,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                StatusBadge(torrent.status)
-            }
-            Spacer(Modifier.height(10.dp))
-            TorrentProgressBar(torrent.progress.toFloat(), torrent.status)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "${Format.percent(torrent.progress)} · ${Format.targetSize(torrent.selectedBytes, torrent.sizeBytes)} · Tracker ${torrent.trackers.size}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "↓ ${Format.speed(torrent.downSpeed)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TypeBitThemeColors.status.download,
-                )
-                Text(
-                    "↑ ${Format.speed(torrent.upSpeed)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TypeBitThemeColors.status.seed,
-                )
-            }
-            if (torrent.status == TorrentStatus.SEEDING) {
-                Text(
-                    "分享率 ${Format.ratio(torrent.ratio)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TorrentDetailPage(
     torrent: Torrent,
     store: AppStore,
     onBack: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier,
 ) {
     Scaffold(
-        modifier = modifier,
         topBar = {
+            Surface(
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.extraLarge,
+            ) {
+            Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge)) {
             TopAppBar(
                 title = {
                     Column {
@@ -585,7 +528,13 @@ private fun TorrentDetailPage(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                windowInsets = WindowInsets(0),
             )
+            TorrentProgressBar(torrent.progress.toFloat(), torrent.status,
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            }
+            }
         },
         bottomBar = {
             Row(
@@ -599,7 +548,7 @@ private fun TorrentDetailPage(
                     Text(if (torrent.status == com.typebit.model.TorrentStatus.PAUSED) "继续" else "暂停")
                 }
                 androidx.compose.material3.OutlinedButton(
-                    onClick = { store.remove(torrent.hash); onBack() },
+                    onClick = onDelete,
                     Modifier.weight(1f),
                 ) {
                     Text("删除")

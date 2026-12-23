@@ -9,6 +9,7 @@
 const $ = (id) => document.getElementById(id);
 const state = {
   session: null,
+  snapshot: null,
   torrents: [],
   detailHash: null,
   detail: null,
@@ -62,6 +63,7 @@ function el(tag, attrs, children) {
 }
 let toastTimer = null;
 function toast(msg) {
+  if (!msg) return;
   const t = $('toast');
   t.textContent = msg;
   t.classList.remove('hidden');
@@ -81,22 +83,35 @@ async function api(path, options) {
   const opts = options || {};
   const headers = Object.assign({ 'X-TypeBit': '1' }, opts.headers || {});
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(path, {
-    method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    credentials: 'same-origin',
-  });
-  const text = await res.text();
+  const deadline = opts.body === undefined ? AbortSignal.timeout?.(10_000) : undefined;
+  const signal = opts.signal && deadline ? (AbortSignal.any?.([opts.signal, deadline]) || opts.signal) : (opts.signal || deadline);
+  let res, text;
+  try {
+    res = await fetch(path, {
+      method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      credentials: 'same-origin',
+      signal,
+    });
+    text = await res.text();
+  } catch (error) {
+    return error.name === 'AbortError' ? { status: 0, data: null }
+      : { status: 0, data: { ok: false, message: '无法连接 TypeBitTorrent 服务' } };
+  }
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (_) { data = { ok: false, message: text }; }
-  if (res.status === 401) { state.session = Object.assign({}, state.session, { authenticated: false }); showGate(); }
+  if (res.status === 401 && path !== '/api/login') {
+    state.session = { authenticated: false };
+    showGate();
+  }
   return { status: res.status, data };
 }
 
 /* ------------------------------------------------------------------- gate */
 
 function showGate() {
+  stopPolling();
   $('gate').classList.remove('hidden');
   $('app').classList.add('hidden');
 }
@@ -107,27 +122,40 @@ function hideGate() {
 
 $('gate-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const submit = e.currentTarget.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
   const body = { username: $('gate-user').value, password: $('gate-pass').value };
-  const { status, data } = await api('/api/login', { body });
-  if (status === 200 && data && data.ok) {
-    $('gate-error').textContent = '';
-    $('gate-pass').value = '';
-    await refreshSession();
-    if (state.session.authenticated) { hideGate(); startPolling(); }
-  } else {
-    $('gate-error').textContent = (data && data.message) || '登录失败';
+  try {
+    const { status, data } = await api('/api/login', { body });
+    if (status === 200 && data && data.ok) {
+      $('gate-pass').value = '';
+      const session = await refreshSession();
+      if (session.authenticated) {
+        $('gate-error').textContent = '';
+        hideGate();
+        startPolling();
+        return;
+      }
+    }
+    $('gate-error').textContent = (data && !data.ok && data.message) || '登录失败，请重试';
+  } finally {
+    submit.disabled = false;
   }
 });
 
 $('logout').addEventListener('click', async () => {
-  await api('/api/logout', { body: {} });
+  const { status } = await api('/api/logout', { body: {} });
+  if (status !== 200 && status !== 401) { toast('退出失败，请检查连接后重试'); return; }
   state.session = { authenticated: false };
   showGate();
 });
 
 async function refreshSession() {
-  const { data } = await api('/api/session');
-  state.session = data || { authenticated: false };
+  const { status, data } = await api('/api/session');
+  if (status === 0) return state.session || { authenticated: false, unavailable: true };
+  if (status === 200) state.session = data;
+  state.session ||= { authenticated: false };
   $('session-info').textContent = state.session.authenticated
     ? (state.session.username || 'admin') + ' · ' + state.session.platform
     : '未登录';
@@ -138,44 +166,51 @@ async function refreshSession() {
 
 $('tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-view]');
-  if (!btn) return;
+  if (!btn || btn.dataset.view === state.view) return;
   state.view = btn.dataset.view;
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b === btn));
+  $('view-title').textContent = btn.lastElementChild.textContent;
+  document.querySelectorAll('#tabs button').forEach((b) => {
+    b.classList.toggle('active', b === btn);
+    if (b === btn) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + state.view));
-  if (state.view === 'settings' && state.settings) renderSettings(state.settings);
   if (state.view === 'stats') refreshStats();
   if (state.view === 'logs') refreshLogs();
+  if (state.view === 'transfers') renderTorrents();
 });
 
 $('detail-tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-dtab]');
   if (!btn) return;
-  state.detailTab = btn.dataset.dtab;
-  document.querySelectorAll('#detail-tabs button').forEach((b) => b.classList.toggle('active', b === btn));
-  ['files', 'peers', 'trackers', 'info', 'receipts'].forEach((t) => {
-    $('dtab-' + t).classList.toggle('active', t === state.detailTab);
-  });
+  selectDetailTab(btn.dataset.dtab);
+  renderDetailTab();
 });
 
 /* --------------------------------------------------------------- transfers */
 
 async function refreshState() {
-  const { data } = await api('/api/state');
-  if (!data) return;
+  const { status, data } = await api('/api/state');
+  if (status === 0 && state.session?.authenticated) {
+    setText($('engine-state'), '连接暂时中断');
+    $('engine-state').className = 'pill stopped';
+  }
+  if (status !== 200 || !data || !state.session?.authenticated) return;
+  state.snapshot = data;
   state.torrents = data.torrents || [];
-  $('engine-state').textContent = data.engineRunning ? '引擎运行中' : '引擎未运行';
-  $('engine-state').style.color = data.engineRunning ? 'var(--ok)' : 'var(--err)';
+  setText($('engine-state'), data.engineRunning ? '引擎运行中' : '引擎未运行');
+  $('engine-state').className = 'pill ' + (data.engineRunning ? 'running' : 'stopped');
   const recheck = data.recheck || {};
   // While a pass runs: its percentage. Afterwards: the result, because
   // "校验完了，多少块可用" is the answer to "为什么没有上传".
   const checking = recheck.running
     ? ' · 校验中 ' + recheckPercent(recheck) + (recheck.hash ? '（' + shortName(recheck.hash) + '）' : '')
     : (recheck.message ? ' · ' + truncate(recheck.message, 48) : '');
-  $('rates').textContent =
+  setText($('rates'),
     '↓ ' + fmtSpeed(data.downRate) + ' · ↑ ' + fmtSpeed(data.upRate) +
     ' · DHT ' + data.dhtNodes + ' · 端口 ' + (data.listenPort || '—') +
     (data.extIp ? ' · 外网 ' + data.extIp + ':' + data.extPort : '') +
-    ' · 累计 ↓' + fmtBytes(data.totalDownloaded) + ' ↑' + fmtBytes(data.totalUploaded) + checking;
+    ' · 累计 ↓' + fmtBytes(data.totalDownloaded) + ' ↑' + fmtBytes(data.totalUploaded) + checking);
   // The verification result stays visible until the next action: it is the
   // answer to "why is nothing uploading".
   if (recheck.message && recheck.message !== state.recheckMessage) {
@@ -183,8 +218,10 @@ async function refreshState() {
     $('settings-msg').textContent = recheck.message;
     if (!recheck.running) toast(recheck.message);
   }
-  renderTorrents();
-  if (state.detailHash) await refreshDetail(state.detailHash);
+  if (state.view === 'transfers') {
+    renderTorrents();
+    if (state.detailHash) await refreshDetail(state.detailHash);
+  }
 }
 
 /** Percentage of a disk-verification pass, as a display string. */
@@ -207,54 +244,75 @@ function truncate(text, max) {
   return s.length <= max ? s : s.slice(0, max - 1) + '…';
 }
 
-function renderTorrents() {
-  const filter = ($('filter').value || '').trim().toLowerCase();
-  const rows = state.torrents.filter((t) =>
-    !filter || t.name.toLowerCase().includes(filter) || t.hash.includes(filter));
-  const tbody = $('torrents');
-  tbody.textContent = '';
-  $('empty-list').classList.toggle('hidden', rows.length !== 0);
-  for (const t of rows) {
-    const progress = el('div', { class: 'progress' }, [el('span', {})]);
-    progress.firstChild.style.width = fmtPercent(t.progress);
-    const actions = el('td', { class: 'row' }, [
-      el('button', {
-        class: 'ghost',
-        text: t.status === 'PAUSED' ? '继续' : '暂停',
-        onclick: (ev) => { ev.stopPropagation(); torrentAction(t.hash, t.status === 'PAUSED' ? 'resume' : 'pause'); },
-      }),
-      // The engine cannot know about files it did not download: this hashes
-      // them and turns an existing copy into a seed (做种).
+const transferRows = new Map();
+
+function transferRow(hash) {
+    const name = el('button', { class: 'ghost torrent-name', onclick: () => openDetail(hash) });
+    const progressFill = el('span');
+    const progress = el('div', { class: 'progress', 'aria-hidden': 'true' }, [progressFill]);
+    const percentage = el('div', { class: 'muted' });
+    const status = el('span', { class: 'tag' });
+    const values = Array.from({ length: 5 }, () => el('td', { class: 'num' }));
+    const toggle = el('button', { class: 'ghost', onclick: () => torrentAction(hash, toggle.dataset.action) });
+    const actions = el('td', {}, [el('div', { class: 'row' }, [
+      toggle,
       el('button', {
         class: 'ghost',
         text: '校验',
         title: '校验本地数据：已下载/已有的文件会被逐块核对，完成后即可做种上传',
-        onclick: (ev) => { ev.stopPropagation(); torrentAction(t.hash, 'recheck'); },
+        onclick: () => torrentAction(hash, 'recheck'),
       }),
       el('button', {
         class: 'ghost',
         text: '删除',
-        onclick: (ev) => {
-          ev.stopPropagation();
-          if (confirm('删除任务「' + t.name + '」？（已下载的数据不会被删除）')) torrentAction(t.hash, 'remove');
+        onclick: () => {
+          if (confirm('删除任务「' + name.textContent + '」？（已下载的数据不会被删除）')) torrentAction(hash, 'remove');
         },
       }),
-    ]);
-    const tr = el('tr', {
-      class: 'clickable',
-      onclick: () => openDetail(t.hash),
+    ])]);
+    const row = el('tr', {
+      class: 'clickable', onclick: (event) => { if (!event.target.closest('button')) openDetail(hash); },
     }, [
-      el('td', { text: t.name }),
-      el('td', {}, [el('span', { class: 'tag ' + statusClass(t.status), text: statusLabel(t.status) })]),
-      el('td', { class: 'num' }, [progress, el('div', { class: 'muted', text: fmtPercent(t.progress) })]),
-      el('td', { class: 'num', text: fmtBytes(t.selectedBytes || t.sizeBytes) }),
-      el('td', { class: 'num', text: fmtSpeed(t.downSpeed) }),
-      el('td', { class: 'num', text: fmtSpeed(t.upSpeed) }),
-      el('td', { class: 'num', text: t.seeds + '/' + t.peers }),
-      el('td', { class: 'num', text: t.isComplete ? '完成' : fmtEta(t.etaSeconds) }),
+      el('td', {}, [name]), el('td', {}, [status]), el('td', { class: 'num' }, [progress, percentage]), ...values,
       actions,
     ]);
-    tbody.appendChild(tr);
+    return { row, name, status, progressFill, percentage, values, toggle };
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function renderTorrents() {
+  const filter = $('filter').value.trim().toLowerCase();
+  const rows = state.torrents.filter((t) =>
+    !filter || t.name.toLowerCase().includes(filter) || t.hash.toLowerCase().includes(filter));
+  const tbody = $('torrents');
+  const visible = new Set(rows.map((t) => t.hash));
+  for (const [hash, entry] of transferRows) {
+    if (!visible.has(hash)) { entry.row.remove(); transferRows.delete(hash); }
+  }
+  $('empty-list').classList.toggle('hidden', rows.length !== 0);
+  setText($('empty-title'), filter && state.torrents.length ? '没有匹配的种子' : '暂无种子');
+  setText($('empty-description'), filter && state.torrents.length ? '试试其他名称或哈希' : '支持 .torrent 文件和磁力链接');
+  let next = tbody.firstElementChild;
+  for (const t of rows) {
+    let entry = transferRows.get(t.hash);
+    if (!entry) { entry = transferRow(t.hash); transferRows.set(t.hash, entry); }
+    setText(entry.name, t.name);
+    setText(entry.status, statusLabel(t.status));
+    entry.status.className = 'tag ' + statusClass(t.status);
+    const scale = Math.max(0, Math.min(1, t.progress || 0));
+    entry.progressFill.style.transform = `scaleX(${scale})`;
+    setText(entry.percentage, fmtPercent(scale));
+    const values = [fmtBytes(t.selectedBytes ?? t.sizeBytes), fmtSpeed(t.downSpeed), fmtSpeed(t.upSpeed),
+      t.seeds + '/' + t.peers, t.isComplete ? '完成' : fmtEta(t.etaSeconds)];
+    values.forEach((value, index) => setText(entry.values[index], value));
+    const paused = t.status === 'PAUSED';
+    entry.toggle.dataset.action = paused ? 'resume' : 'pause';
+    setText(entry.toggle, paused ? '继续' : '暂停');
+    if (entry.row !== next) tbody.insertBefore(entry.row, next);
+    next = entry.row.nextElementSibling;
   }
 }
 
@@ -267,7 +325,11 @@ async function torrentAction(hash, action) {
 $('filter').addEventListener('input', renderTorrents);
 
 /* add panel */
-$('add-toggle').addEventListener('click', () => $('add-panel').classList.toggle('hidden'));
+$('add-toggle').addEventListener('click', () => {
+  const expanded = !$('add-panel').classList.toggle('hidden');
+  $('add-toggle').setAttribute('aria-expanded', String(expanded));
+  if (expanded) $('add-magnet').focus({ preventScroll: true });
+});
 $('add-submit').addEventListener('click', async () => {
   const fileInput = $('add-file');
   const body = {
@@ -311,34 +373,84 @@ function bytesFromBase64(b64) {
 
 /* ----------------------------------------------------------------- detail */
 
-async function openDetail(hash) {
-  state.detailHash = hash;
-  state.detailTab = 'files';
-  $('detail').classList.remove('hidden');
-  document.querySelectorAll('#detail-tabs button').forEach((b) =>
-    b.classList.toggle('active', b.dataset.dtab === 'files'));
-  ['files', 'peers', 'trackers', 'info', 'receipts'].forEach((t) => $('dtab-' + t).classList.toggle('active', t === 'files'));
-  await refreshDetail(hash);
-  $('detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+let detailRequest = 0;
+let detailController;
+const detailRendered = new Map();
+
+function selectDetailTab(tab) {
+  state.detailTab = tab;
+  document.querySelectorAll('#detail-tabs button').forEach((button) => {
+    const active = button.dataset.dtab === tab;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    $('dtab-' + button.dataset.dtab).classList.toggle('active', active);
+  });
 }
-$('detail-close').addEventListener('click', () => {
+
+async function openDetail(hash) {
+  if (state.detailHash !== hash) {
+    state.detail = null;
+    detailRendered.clear();
+    for (const id of ['detail-files', 'detail-peers', 'detail-trackers', 'detail-info', 'receipt-list', 'files-summary']) {
+      $(id).textContent = '';
+    }
+  }
+  state.detailHash = hash;
+  $('detail-name').textContent = shortName(hash);
+  $('detail').classList.remove('hidden');
+  selectDetailTab('files');
+  $('detail-close').focus({ preventScroll: true });
+  $('detail').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+  await refreshDetail(hash, true);
+}
+function closeDetail() {
+  const source = transferRows.get(state.detailHash)?.name;
+  detailController?.abort();
   state.detailHash = null;
   state.detail = null;
   $('detail').classList.add('hidden');
-});
+  if (source?.isConnected) source.focus({ preventScroll: true });
+}
+$('detail-close').addEventListener('click', closeDetail);
 
-async function refreshDetail(hash) {
-  const { data } = await api('/api/detail?hash=' + encodeURIComponent(hash));
-  if (!data || !data.hash) return;
-  state.detail = data;
-  $('detail-name').textContent = data.name;
-  $('files-summary').textContent = data.files.length + ' 个文件 · ' + fmtBytes(data.sizeBytes) +
-    ' · 分块 ' + data.pieceCount + ' × ' + fmtBytes(data.pieceLength);
-  renderDetailFiles(data);
-  renderDetailPeers(data);
-  renderDetailTrackers(data);
-  renderDetailInfo(data);
-  renderDetailReceipts(data);
+async function refreshDetail(hash, replace = false) {
+  if (state.detailHash !== hash || !hash || (detailController && !replace)) return;
+  detailController?.abort();
+  const controller = new AbortController();
+  detailController = controller;
+  const request = ++detailRequest;
+  try {
+    const { status, data } = await api('/api/detail?hash=' + encodeURIComponent(hash), { signal: controller.signal });
+    if (state.detailHash !== hash || request !== detailRequest) return;
+    if (status === 404) { closeDetail(); return; }
+    if (!data?.hash || !state.session?.authenticated) return;
+    state.detail = data;
+    setText($('detail-name'), data.name);
+    setText($('files-summary'), data.files.length + ' 个文件 · ' + fmtBytes(data.sizeBytes) +
+      ' · 分块 ' + data.pieceCount + ' × ' + fmtBytes(data.pieceLength));
+    renderDetailTab();
+  } finally {
+    if (detailController === controller) detailController = null;
+  }
+}
+
+function renderDetailTab() {
+  const data = state.detail;
+  if (!data) return;
+  const tab = state.detailTab;
+  const table = $('dtab-' + tab);
+  if (document.activeElement?.closest('tbody') && table.contains(document.activeElement)) return;
+  const [value, render] = {
+    files: [data.files, renderDetailFiles],
+    peers: [data.peers, renderDetailPeers],
+    trackers: [data.trackers, renderDetailTrackers],
+    info: [data, renderDetailInfo],
+    receipts: [data.receipts, renderDetailReceipts],
+  }[tab];
+  const digest = JSON.stringify(value);
+  if (detailRendered.has(tab) && detailRendered.get(tab) === digest) return;
+  detailRendered.set(tab, digest);
+  render(data);
 }
 
 function renderDetailFiles(data) {
@@ -547,7 +659,7 @@ function startMakePolling() {
     const { data } = await api('/api/make-torrent/progress');
     if (!data) return;
     const frac = data.totalBytes > 0 ? data.doneBytes / data.totalBytes : 0;
-    $('mk-bar').style.width = (frac * 100).toFixed(1) + '%';
+    $('mk-bar').value = frac * 100;
     $('mk-progress-text').textContent = fmtBytes(data.doneBytes) + ' / ' + fmtBytes(data.totalBytes) +
       ' (' + (frac * 100).toFixed(0) + '%)' + (data.cancelled ? ' · 正在取消' : '');
   }, 250);
@@ -712,8 +824,9 @@ function dnsLines(stats) {
 }
 
 async function refreshStats() {
-  const { data } = await api('/api/state');
   const reply = await api('/api/stats');
+  if (!state.session?.authenticated) return;
+  const data = state.snapshot;
   const stats = reply.status === 200 ? reply.data : null;
   const cards = $('stat-cards');
   cards.textContent = '';
@@ -771,7 +884,8 @@ async function refreshStats() {
 /* --------------------------------------------------------------- settings */
 
 async function loadSettings() {
-  const { data } = await api('/api/settings');
+  const { status, data } = await api('/api/settings');
+  if (status !== 200 || !data) return;
   state.settings = data;
   renderSettings(data);
 }
@@ -926,7 +1040,7 @@ function renderSettings(settings) {
 /* Tracker 订阅状态 + 手动更新：把「订阅有没有真的取回东西」摆在同一屏里，
  * 而不是让用户去猜为什么 Tracker 一直是 0。 */
 function subscriptionStatus(bt) {
-  const wrap = el('div', { class: 'row', style: 'gap:8px;align-items:center' });
+  const wrap = el('div', { class: 'row' });
   const count = String(bt.subscribedTrackers || '').split('\n').filter((l) => l.trim()).length;
   const last = Number(bt.trackerUpdateLastMs || 0);
   const when = last > 0 ? new Date(last).toLocaleString() : '从未';
@@ -985,24 +1099,36 @@ async function refreshLogs() {
 
 /* ------------------------------------------------------------------ boot */
 
-let pollTimer = null;
-let pollTick = 0;
+let pollTimer;
+let pollGeneration = 0;
+
+function stopPolling() {
+  clearTimeout(pollTimer);
+  pollTimer = undefined;
+  pollGeneration++;
+}
+
 function startPolling() {
-  if (pollTimer) return;
-  refreshState();
-  refreshSession();
+  stopPolling();
   loadSettings();
   refreshRss();
-  pollTimer = setInterval(() => {
-    pollTick++;
-    // Live numbers belong to EVERY view: the timer used to fetch /api/state
-    // only while the transfers tab was open, so 统计 (rates, totals, DHT,
-    // trackers) froze on the values it had when the tab was clicked.
-    refreshState();
-    if (state.view === 'stats') refreshStats();
-    if (state.view === 'logs' && pollTick % 3 === 0) refreshLogs();
-    if (pollTick % 5 === 0) refreshSession();
-  }, 1000);
+  const generation = pollGeneration;
+  let tick = 0;
+  async function poll() {
+    if (generation !== pollGeneration) return;
+    try {
+      if (!document.hidden) {
+        const jobs = [refreshState()];
+        if (state.view === 'stats') jobs.push(refreshStats());
+        if (state.view === 'logs' && tick % 3 === 0) jobs.push(refreshLogs());
+        if (tick++ % 5 === 0) jobs.push(refreshSession());
+        await Promise.allSettled(jobs);
+      }
+    } finally {
+      if (generation === pollGeneration) pollTimer = setTimeout(poll, document.hidden ? 2500 : 1000);
+    }
+  }
+  poll();
 }
 
 (async function boot() {
@@ -1012,7 +1138,7 @@ function startPolling() {
     startPolling();
   } else {
     showGate();
-    $('gate-hint').textContent = session.passwordRequired
+    $('gate-hint').textContent = session.unavailable ? '无法连接服务，请稍后重试。' : session.passwordRequired
       ? '请输入 WebUI 账户密码'
       : 'WebUI 尚未设置密码：请在服务器上用 --password 或 TYPEBIT_PASSWORD 设置后重启。';
   }

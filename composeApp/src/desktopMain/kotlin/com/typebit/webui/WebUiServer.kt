@@ -84,6 +84,7 @@ class WebUiServer(
             "/app.js" to "app.js",
             "/app.css" to "app.css",
             "/favicon.svg" to "favicon.svg",
+            "/material-symbols.woff2" to "material-symbols.woff2",
         )
 
     fun start() {
@@ -167,6 +168,7 @@ private fun handle(exchange: HttpExchange) {
             "js" -> "application/javascript; charset=utf-8"
             "css" -> "text/css; charset=utf-8"
             "svg" -> "image/svg+xml"
+            "woff2" -> "font/woff2"
             else -> "application/octet-stream"
         }
 

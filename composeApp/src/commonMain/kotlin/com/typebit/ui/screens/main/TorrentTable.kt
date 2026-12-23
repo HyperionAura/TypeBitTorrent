@@ -1,11 +1,8 @@
 package com.typebit.ui.screens.main
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
@@ -13,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,27 +38,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.typebit.model.Torrent
 import com.typebit.ui.components.HorizontalTableScrollbar
 import com.typebit.ui.components.StatusBadge
 import com.typebit.ui.components.TorrentProgressBar
 import com.typebit.ui.theme.TypeBitThemeColors
+import com.typebit.ui.theme.TypeBitMotion
 import com.typebit.ui.util.Format
 
 private enum class SortKey(val label: String, val width: Dp, val alignEnd: Boolean) {
-    NAME("名称", 420.dp, false),
+    NAME("名称", 240.dp, false),
     SIZE("大小", 90.dp, false),
-    PROGRESS("进度", 160.dp, false),
+    PROGRESS("进度", 80.dp, false),
     STATUS("状态", 92.dp, false),
     SEEDS("种子", 54.dp, true),
     PEERS("Peer 总数", 72.dp, true),
@@ -82,8 +85,11 @@ fun TorrentTable(
     onSelect: (String) -> Unit,
     onActions: ((Torrent) -> Unit)? = null,
 ) {
-    var sort by remember { mutableStateOf(SortState(SortKey.NAME)) }
-    var hidden by remember { mutableStateOf(setOf<SortKey>()) }
+    var sortKey by rememberSaveable { mutableStateOf(SortKey.NAME) }
+    var descending by rememberSaveable { mutableStateOf(false) }
+    var hiddenNames by rememberSaveable { mutableStateOf(emptyArray<String>()) }
+    val sort = SortState(sortKey, descending)
+    val hidden = remember(hiddenNames) { hiddenNames.mapTo(mutableSetOf(), SortKey::valueOf) }
     val visible = remember(hidden) { SortKey.entries.filter { it !in hidden } }
     val totalWidth = remember(visible) { visible.fold(0.dp) { acc, k -> acc + k.width } }
 
@@ -107,26 +113,28 @@ fun TorrentTable(
     }
 
     val toggleHidden: (SortKey) -> Unit = { key ->
-        hidden = if (key in hidden) hidden - key else hidden + key
+        if (key != SortKey.NAME) hiddenNames = (if (key in hidden) hidden - key else hidden + key)
+            .map { it.name }.toTypedArray()
     }
 
     val hState = rememberScrollState()
 
     Card(
-        modifier = Modifier.fillMaxSize().padding(12.dp),
+        modifier = Modifier.fillMaxSize().padding(vertical = 8.dp),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
         Column(Modifier.fillMaxSize()) {
-        Row(
+        BoxWithConstraints(
             Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .horizontalScroll(hState),
+                .fillMaxWidth(),
         ) {
-            Column(Modifier.width(totalWidth)) {
+            val extraWidth = (maxWidth - totalWidth - 16.dp).coerceAtLeast(0.dp)
+            val columnWidth: (SortKey) -> Dp = { key -> key.width + if (key == SortKey.NAME) extraWidth else 0.dp }
+            Column(Modifier.horizontalScroll(hState).width(totalWidth + extraWidth + 16.dp)) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -138,9 +146,10 @@ fun TorrentTable(
                     visible.forEach { key ->
                         SortHeader(
                             key = key,
+                            width = columnWidth(key),
                             sort = sort,
                             hidden = hidden,
-                            onSort = { sort = it },
+                            onSort = { sortKey = it.key; descending = it.desc },
                             onToggleHidden = toggleHidden,
                         )
                     }
@@ -154,10 +163,11 @@ fun TorrentTable(
                     items(sorted, key = { it.hash }) { t ->
                         TorrentRow(
                             torrent = t,
-                            selected = t.hash == selectedHash,
+                            isSelected = t.hash == selectedHash,
                             onClick = { onSelect(t.hash) },
                             onActions = onActions,
                             visible = visible,
+                            columnWidth = columnWidth,
                         )
                     }
                 }
@@ -175,6 +185,7 @@ fun TorrentTable(
 @Composable
 private fun SortHeader(
     key: SortKey,
+    width: Dp,
     sort: SortState,
     hidden: Set<SortKey>,
     onSort: (SortState) -> Unit,
@@ -185,7 +196,7 @@ private fun SortHeader(
     Box {
         Row(
             Modifier
-                .width(key.width)
+                .width(width)
                 .clip(MaterialTheme.shapes.medium)
                 .combinedClickable(
                     onClick = {
@@ -220,6 +231,7 @@ private fun SortHeader(
             SortKey.entries.forEach { k ->
                 DropdownMenuItem(
                     text = { Text(k.label, maxLines = 1) },
+                    enabled = k != SortKey.NAME,
                     leadingIcon = {
                         Icon(
                             if (k !in hidden) Icons.Filled.Check else Icons.Filled.VisibilityOff,
@@ -238,27 +250,29 @@ private fun SortHeader(
 @Composable
 private fun TorrentRow(
     torrent: Torrent,
-    selected: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
     onActions: ((Torrent) -> Unit)?,
     visible: List<SortKey>,
+    columnWidth: (SortKey) -> Dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val bg by animateColorAsState(
+    val bg = animateColorAsState(
         targetValue = when {
-            selected -> MaterialTheme.colorScheme.secondaryContainer
+            isSelected -> MaterialTheme.colorScheme.secondaryContainer
             hovered -> MaterialTheme.colorScheme.surfaceContainerHigh
             else -> Color.Transparent
         },
-        animationSpec = com.typebit.ui.theme.TypeBitMotion.color,
+        animationSpec = TypeBitMotion.color,
         label = "rowBg",
     )
     Row(
         Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .background(bg)
+            .drawBehind { drawRect(bg.value) }
+            .semantics { selected = isSelected }
             .hoverable(interaction)
             .combinedClickable(
                 interactionSource = interaction,
@@ -270,25 +284,26 @@ private fun TorrentRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         visible.forEach { key ->
+            val width = columnWidth(key)
             when (key) {
-                SortKey.NAME -> NameCell(torrent, key.width)
+                SortKey.NAME -> NameCell(torrent, width)
                 SortKey.SIZE -> Cell(
-                    Format.targetSize(torrent.selectedBytes, torrent.sizeBytes), key.width,
+                    Format.targetSize(torrent.selectedBytes, torrent.sizeBytes), width,
                 )
-                SortKey.PROGRESS -> PercentCell(torrent, key.width)
-                SortKey.STATUS -> StatusCell(torrent, key.width)
-                SortKey.SEEDS -> Cell(Format.count(torrent.seeds), key.width, alignEnd = true)
-                SortKey.PEERS -> Cell(Format.count(torrent.peers), key.width, alignEnd = true)
+                SortKey.PROGRESS -> PercentCell(torrent, width)
+                SortKey.STATUS -> StatusCell(torrent, width)
+                SortKey.SEEDS -> Cell(Format.count(torrent.seeds), width, alignEnd = true)
+                SortKey.PEERS -> Cell(Format.count(torrent.peers), width, alignEnd = true)
                 SortKey.DOWN -> Cell(
-                    Format.speed(torrent.downSpeed), key.width, alignEnd = true,
+                    Format.speed(torrent.downSpeed), width, alignEnd = true,
                     color = TypeBitThemeColors.status.download,
                 )
                 SortKey.UP -> Cell(
-                    Format.speed(torrent.upSpeed), key.width, alignEnd = true,
+                    Format.speed(torrent.upSpeed), width, alignEnd = true,
                     color = TypeBitThemeColors.status.seed,
                 )
-                SortKey.ETA -> Cell(Format.eta(torrent.etaSeconds), key.width, alignEnd = true)
-                SortKey.RATIO -> Cell(Format.ratio(torrent.ratio), key.width, alignEnd = true)
+                SortKey.ETA -> Cell(Format.eta(torrent.etaSeconds), width, alignEnd = true)
+                SortKey.RATIO -> Cell(Format.ratio(torrent.ratio), width, alignEnd = true)
             }
         }
     }
@@ -296,7 +311,7 @@ private fun TorrentRow(
 
 @Composable
 private fun NameCell(torrent: Torrent, width: Dp) {
-    Column(Modifier.width(width)) {
+    Column(Modifier.width(width).padding(end = 12.dp)) {
         Text(
             torrent.name,
             style = MaterialTheme.typography.bodyMedium,

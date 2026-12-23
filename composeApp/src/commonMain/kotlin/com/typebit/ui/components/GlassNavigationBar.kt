@@ -24,18 +24,21 @@ import dev.chrisbanes.haze.glass.hazeGlass
 import com.typebit.data.AppearanceSettings
 import com.typebit.data.NavigationGlass
 
+internal val AppearanceSettings.usesNavigationBackdrop: Boolean
+    get() = navigationGlass != NavigationGlass.SOLID && navigationBlurDp.isFinite() && navigationBlurDp > 0f
+
 @Composable
 internal fun GlassNavigationBar(
-    backdrop: HazeState,
+    backdrop: HazeState?,
     appearance: AppearanceSettings,
     content: @Composable RowScope.() -> Unit,
 ) {
     val mode = appearance.navigationGlass
     val radius = appearance.navigationBlurDp.coerceIn(0f, 32f).dp
     val colors = MaterialTheme.colorScheme
-    val input = remember(backdrop) { HazeInput.Sources(backdrop) }
+    val input = remember(backdrop) { backdrop?.let { HazeInput.Sources(it) } }
     val surface = colors.surfaceContainerHigh
-    val glass = when (mode) {
+    val glass = if (input == null) Modifier else when (mode) {
         NavigationGlass.LIQUID -> Modifier.hazeGlass(input, remember(radius, surface) {
             GlassStyle {
                 shape(CircleShape)
@@ -43,20 +46,22 @@ internal fun GlassNavigationBar(
                 tint(surface.copy(alpha = 0.52f))
             }
         })
-        else -> Modifier.hazeBlur(input, remember(radius, surface) {
+        NavigationGlass.AERO, NavigationGlass.GAUSSIAN -> Modifier.hazeBlur(input, remember(radius, surface) {
             HazeBlurStyle {
                 blurRadius(radius)
                 backgroundColor(surface)
                 noiseFactor(0f)
             }
         })
+        NavigationGlass.SOLID -> Modifier
     }
-    val tint = when (mode) {
+    val tint = if (input == null) Modifier.background(surface) else when (mode) {
         NavigationGlass.AERO -> Modifier.background(Brush.verticalGradient(listOf(
             colors.surfaceBright.copy(alpha = 0.82f), surface.copy(alpha = 0.45f), surface.copy(alpha = 0.72f),
         )))
         NavigationGlass.LIQUID -> Modifier
-        else -> Modifier.background(surface.copy(alpha = 0.64f))
+        NavigationGlass.GAUSSIAN -> Modifier.background(surface.copy(alpha = 0.70f))
+        NavigationGlass.SOLID -> Modifier.background(surface)
     }
     Box(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
@@ -65,7 +70,7 @@ internal fun GlassNavigationBar(
     ) {
         NavigationBar(
             modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(CircleShape).then(glass)
-                .then(tint).border(1.dp, colors.outline, CircleShape),
+                .then(tint).border(1.dp, colors.outlineVariant, CircleShape),
             containerColor = Color.Transparent,
             windowInsets = WindowInsets(0),
             content = content,

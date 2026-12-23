@@ -39,7 +39,7 @@ enum class FontChoice {
 enum class PaletteMode { SYSTEM, MONET, EXPRESSIVE_2021, EXPRESSIVE_2025 }
 
 @Serializable
-enum class NavigationGlass { AERO, LIQUID, GAUSSIAN }
+enum class NavigationGlass { SOLID, AERO, LIQUID, GAUSSIAN }
 
 @Serializable
 data class AppearanceSettings(
@@ -58,8 +58,8 @@ data class AppearanceSettings(
     val wallpaperOffsetY: Float = 0f,
     /** Explicit ARGB seed colour; wins over the colour extracted from the wallpaper. */
     val seedOverride: Int? = null,
-    val paletteMode: PaletteMode = PaletteMode.MONET,
-    val navigationGlass: NavigationGlass = NavigationGlass.AERO,
+    val paletteMode: PaletteMode = PaletteMode.EXPRESSIVE_2025,
+    val navigationGlass: NavigationGlass = NavigationGlass.SOLID,
     val navigationBlurDp: Float = 16f,
 )
 

@@ -31,6 +31,7 @@ upstream engine and the bridge share the same terms.
 - **AndroidX** — Apache-2.0.
 - **Haze 2.1.0** provides background blur and glass refraction under Apache-2.0. <https://github.com/chrisbanes/haze>
 - **MaterialKolor 5.0.1** generates seed-based Material palettes under the MIT license. <https://github.com/jordond/materialkolor>
+- **Material Symbols Rounded** is bundled as a WebUI font subset under the Apache License 2.0. [Google Material Design Icons](https://github.com/google/material-design-icons) · [License text](assets/licenses/material-symbols.txt)
 
 ## Required Notice
 
